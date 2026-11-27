@@ -152,17 +152,13 @@ export const MonthSummary: React.FC<MonthSummaryProps> = ({ onCategorySelect }) 
   };
 
   // Synchronized historical balances: memoized so category selection/switches do not loop
-  const { bankCash, cardDues } = useMemo(
+  const { bankCash, cardDues, futureAllocatedHold } = useMemo(
     () => getHistoricalAccountBreakdown(selectedMonth),
     [getHistoricalAccountBreakdown, selectedMonth, accounts, transactions]
   );
-  const totalBalance = useMemo(
-    () => getTotalBalance(selectedMonth),
-    [getTotalBalance, selectedMonth, accounts, transactions]
-  );
-  const totalSavedInVaults = useMemo(
-    () => (savingsVaults || []).reduce((sum, v) => sum + (v.currentAmount || 0), 0),
-    [savingsVaults]
+  const monthNetBalance = useMemo(
+    () => Number((bankCash - cardDues - futureAllocatedHold).toFixed(2)),
+    [bankCash, cardDues, futureAllocatedHold]
   );
   const totalSpent = useMemo(
     () => getTotalSpent(selectedMonth),
@@ -178,7 +174,7 @@ export const MonthSummary: React.FC<MonthSummaryProps> = ({ onCategorySelect }) 
   );
   const bufferAnalysis = useMemo(
     () => getBudgetBufferAnalysis(selectedMonth),
-    [getBudgetBufferAnalysis, selectedMonth, transactions, accounts, categoryBudgets, monthlyBudget]
+    [getBudgetBufferAnalysis, selectedMonth, transactions, accounts, categoryBudgets, monthlyBudget, savingsVaults]
   );
   const isBufferActive = isBudgetMode && effectiveBudget > 0 && remainingBudget < 0 && bufferAnalysis.status === 'buffer';
   const isBudgetDeficit = isBudgetMode && effectiveBudget > 0 && remainingBudget < 0 && bufferAnalysis.status === 'deficit';
@@ -462,7 +458,7 @@ export const MonthSummary: React.FC<MonthSummaryProps> = ({ onCategorySelect }) 
                 style={[
                   styles.balanceAmount,
                   isBufferActive && styles.bufferAmount,
-                  (isBudgetDeficit || (!isBudgetMode && totalBalance < 0)) && styles.negativeAmount,
+                  (isBudgetDeficit || (!isBudgetMode && monthNetBalance < 0)) && styles.negativeAmount,
                 ]}
                 value={
                   isBudgetMode
@@ -471,7 +467,7 @@ export const MonthSummary: React.FC<MonthSummaryProps> = ({ onCategorySelect }) 
                         ? bufferAnalysis.bufferRemaining
                         : Math.abs(remainingBudget)
                       : totalSpent
-                    : totalBalance
+                    : monthNetBalance
                 }
                 format={formatAmount}
                 resetKey={`${isBudgetMode ? 'b' : 't'}-${selectedMonth}`}
@@ -521,20 +517,10 @@ export const MonthSummary: React.FC<MonthSummaryProps> = ({ onCategorySelect }) 
                         </View>
                       </>
                     ) : (
-                      <>
-                        <View style={[styles.accountChip, styles.accountChipClear]}>
-                          <Check size={11} color={expenseColors.accentGreen} strokeWidth={2.8} style={styles.chipCheckIcon} />
-                          <AppText style={styles.accountChipClearText} numberOfLines={1}>All Dues Clear</AppText>
-                        </View>
-                        {totalSavedInVaults > 0 && (
-                          <View style={styles.accountChip}>
-                            <AppText style={styles.accountChipLabel}>Vaults </AppText>
-                            <AppText style={styles.accountChipVal} numberOfLines={1}>
-                              {formatChipAmount(totalSavedInVaults, sym)}
-                            </AppText>
-                          </View>
-                        )}
-                      </>
+                      <View style={[styles.accountChip, styles.accountChipClear]}>
+                        <Check size={11} color={expenseColors.accentGreen} strokeWidth={2.8} style={styles.chipCheckIcon} />
+                        <AppText style={styles.accountChipClearText} numberOfLines={1}>All Dues Clear</AppText>
+                      </View>
                     )}
                   </View>
                 )}
@@ -803,7 +789,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    flexWrap: 'nowrap',
+    rowGap: 5,
+    flexWrap: 'wrap',
     maxWidth: '100%',
   },
   accountChip: {

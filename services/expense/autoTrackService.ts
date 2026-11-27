@@ -4,6 +4,7 @@ import { useExpenseStore } from '@/store/useExpenseStore';
 import { createPendingTransactionFromText, parseFinancialText } from '@/utils/financialParser';
 import { PendingTransaction, ExpenseTransaction, ExpenseAccount, ExpenseCategory } from '@/types/expense';
 import { logAction, logException } from '@/utils/auditLog';
+import { identifyCanonicalMerchant } from '@/services/nlp/merchantCatalog';
 
 // Access optional Android Native Module
 const { TransactionTracker } = NativeModules;
@@ -393,7 +394,7 @@ export function resolvePendingCategory(
 
   const catHint = (pending.suggestedCategoryId || '').toLowerCase();
   const merchantHint = (pending.merchant || '').toLowerCase();
-  const rawTextHint = (pending.rawText || '').toLowerCase();
+  const rawTextHint = (pending.rawText || '').slice(0, 320).toLowerCase();
 
   const categoryAliasMap: Record<string, string[]> = {
     cat_food: ['food', 'groceries', 'dining', 'restaurant', 'cafe', 'coffee', 'swiggy', 'zomato', 'blinkit', 'zepto', 'instamart', 'starbucks', 'supermarket', 'bakery', 'pizza', 'burger'],
@@ -410,12 +411,32 @@ export function resolvePendingCategory(
     targetCategory = categories.find((c) => c.id.toLowerCase() === catHint);
   }
 
+  // Canonical merchant catalog match on merchant name first, then primary text
   if (!targetCategory) {
-    // Short aliases ("vi", "ola", "gas") must be whole words, or "via UPI" would match "vi" and "cola" would match "ola"
-    const hasAlias = (hay: string, a: string) =>
-      a.length <= 4 ? new RegExp(`(^|[^a-z0-9])${a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`).test(hay) : hay.includes(a);
+    const canonical = identifyCanonicalMerchant(merchantHint) || identifyCanonicalMerchant(rawTextHint);
+    if (canonical) {
+      targetCategory = categories.find((c) => c.id === canonical.defaultCategoryId);
+    }
+  }
+
+  const hasWordAlias = (hay: string, a: string) =>
+    !!hay && new RegExp(`(^|[^a-z0-9])${a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`).test(hay);
+
+  // Match user-defined or custom category names directly from merchant/opening text before generic aliases
+  if (!targetCategory) {
+    const customMatch = categories.find((c) => {
+      const cname = c.name.trim().toLowerCase();
+      if (cname.length < 3 || cname === 'misc' || cname === 'other') return false;
+      return hasWordAlias(merchantHint, cname) || hasWordAlias(rawTextHint, cname);
+    });
+    if (customMatch) {
+      targetCategory = customMatch;
+    }
+  }
+
+  if (!targetCategory) {
     for (const [targetCatId, aliases] of Object.entries(categoryAliasMap)) {
-      if (aliases.some((a) => a === catHint || hasAlias(merchantHint, a) || hasAlias(rawTextHint, a))) {
+      if (aliases.some((a) => a === catHint || hasWordAlias(merchantHint, a) || hasWordAlias(rawTextHint, a))) {
         targetCategory = categories.find((c) => c.id === targetCatId);
         if (targetCategory) break;
       }
@@ -441,7 +462,7 @@ export function resolvePendingCategory(
 export async function autoApproveTransaction(
   pending: PendingTransaction,
   overrideAccountId?: string | null,
-  opts?: { manual?: boolean; overrideCategoryId?: string | null }
+  opts?: { manual?: boolean; overrideCategoryId?: string | null; overrideMerchant?: string }
 ): Promise<boolean> {
   const expenseStore = useExpenseStore.getState();
 
@@ -454,20 +475,24 @@ export async function autoApproveTransaction(
     }
   }
 
-  const targetAccount = resolvePendingAccount(pending, overrideAccountId, expenseStore.accounts);
-  const targetCategory = resolvePendingCategory(pending, expenseStore.categories, opts?.overrideCategoryId);
+  const cleanMerchant = opts?.overrideMerchant?.trim() || pending.merchant;
+  const effectivePending: PendingTransaction =
+    cleanMerchant !== pending.merchant ? { ...pending, merchant: cleanMerchant } : pending;
+
+  const targetAccount = resolvePendingAccount(effectivePending, overrideAccountId, expenseStore.accounts);
+  const targetCategory = resolvePendingCategory(effectivePending, expenseStore.categories, opts?.overrideCategoryId);
 
   // Add to ledger
   const newTx: Omit<ExpenseTransaction, 'id'> = {
-    amount: pending.amount,
-    type: pending.type,
+    amount: effectivePending.amount,
+    type: effectivePending.type,
     categoryId: targetCategory?.id || 'other',
     accountId: targetAccount?.id || 'default_acc',
     accountName: targetAccount?.name,
-    date: pending.date,
-    merchant: pending.merchant,
-    note: `Auto-tracked from ${pending.sender}`,
-    createdAt: pending.timestamp || Date.now(),
+    date: effectivePending.date,
+    merchant: cleanMerchant,
+    note: `Auto-tracked from ${effectivePending.sender}`,
+    createdAt: effectivePending.timestamp || Date.now(),
   };
 
   await expenseStore.addTransaction(newTx);

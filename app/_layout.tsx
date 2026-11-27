@@ -2,7 +2,7 @@ import "../global.css";
 import { Stack, useRouter } from "expo-router";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useEffect, useState, useRef } from "react";
-import { AppState, View, StyleSheet, TouchableOpacity } from "react-native";
+import { AppState, View, StyleSheet, TouchableOpacity, Platform } from "react-native";
 import { Lock } from "lucide-react-native";
 import * as LocalAuthentication from "expo-local-authentication";
 
@@ -246,12 +246,24 @@ export default function RootLayout() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <Stack>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          animation: "default",
+          gestureEnabled: true,
+          fullScreenGestureEnabled: Platform.OS === "ios",
+          gestureDirection: "horizontal",
+        }}
+      >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen
           name="quick-add-expense"
           options={{
-            presentation: "modal",
+            presentation: "formSheet",
+            sheetAllowedDetents: [0.88, 1.0],
+            sheetGrabberVisible: true,
+            sheetCornerRadius: 28,
+            sheetExpandsWhenScrolledToEdge: true,
             headerShown: false,
             animation: "slide_from_bottom",
           }}
@@ -259,39 +271,47 @@ export default function RootLayout() {
         <Stack.Screen
           name="add/search"
           options={{
-            presentation: "modal",
+            presentation: "formSheet",
+            sheetAllowedDetents: [0.92, 1.0],
+            sheetGrabberVisible: true,
+            sheetCornerRadius: 28,
+            sheetExpandsWhenScrolledToEdge: true,
             headerShown: false,
+            animation: "slide_from_bottom",
           }}
         />
         <Stack.Screen
           name="add/paid"
           options={{
             headerShown: false,
-            animation: "simple_push",
+            animation: "default",
             gestureEnabled: true,
+            fullScreenGestureEnabled: true,
           }}
         />
         <Stack.Screen
           name="subscription/[id]"
           options={{
             headerShown: false,
-            animation: "simple_push",
+            animation: "default",
             gestureEnabled: true,
+            fullScreenGestureEnabled: true,
           }}
         />
         <Stack.Screen
           name="subscriptions"
           options={{
             headerShown: false,
-            animation: "simple_push",
+            animation: "default",
             gestureEnabled: true,
+            fullScreenGestureEnabled: true,
           }}
         />
         <Stack.Screen
           name="settings"
           options={{
             headerShown: false,
-            animation: "slide_from_right",
+            animation: "default",
             gestureEnabled: true,
             fullScreenGestureEnabled: true,
           }}
@@ -300,7 +320,7 @@ export default function RootLayout() {
           name="folder/[id]"
           options={{
             headerShown: false,
-            animation: "slide_from_right",
+            animation: "default",
             gestureEnabled: true,
             fullScreenGestureEnabled: true,
           }}
@@ -309,7 +329,7 @@ export default function RootLayout() {
           name="receivables/index"
           options={{
             headerShown: false,
-            animation: "slide_from_right",
+            animation: "default",
             gestureEnabled: true,
             fullScreenGestureEnabled: true,
           }}
@@ -318,7 +338,7 @@ export default function RootLayout() {
           name="account/[id]"
           options={{
             headerShown: false,
-            animation: "slide_from_right",
+            animation: "default",
             gestureEnabled: true,
             fullScreenGestureEnabled: true,
           }}
@@ -327,7 +347,7 @@ export default function RootLayout() {
           name="transaction/[id]"
           options={{
             headerShown: false,
-            animation: "slide_from_right",
+            animation: "default",
             gestureEnabled: true,
             fullScreenGestureEnabled: true,
           }}

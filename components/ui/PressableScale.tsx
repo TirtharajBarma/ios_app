@@ -17,7 +17,7 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 function PressableScale({
   onPress,
-  scale = 0.95,
+  scale = 0.975,
   children,
   disabled,
   style,

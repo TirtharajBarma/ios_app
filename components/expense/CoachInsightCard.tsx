@@ -48,7 +48,7 @@ export const CoachInsightCard: React.FC<CoachInsightCardProps> = ({
   onFilterCategory,
   selectedCategoryId,
 }) => {
-  const { transactions, accounts, categories, monthlyBudget, categoryBudgets, selectedMonth, formatAmount, getTotalSpent, currencyCode, getBudgetBufferAnalysis } =
+  const { transactions, accounts, categories, monthlyBudget, categoryBudgets, selectedMonth, formatAmount, getTotalSpent, currencyCode, savingsVaults, getBudgetBufferAnalysis } =
     useExpenseStore(
       useShallow((s) => ({
         transactions: s.transactions,
@@ -60,6 +60,7 @@ export const CoachInsightCard: React.FC<CoachInsightCardProps> = ({
         formatAmount: s.formatAmount,
         getTotalSpent: s.getTotalSpent,
         currencyCode: s.currencyCode,
+        savingsVaults: s.savingsVaults,
         getBudgetBufferAnalysis: s.getBudgetBufferAnalysis,
       }))
     );
@@ -204,7 +205,7 @@ export const CoachInsightCard: React.FC<CoachInsightCardProps> = ({
       transactions,
       accounts,
       now,
-      selectedMonth,
+      selectedMonth: monthPrefix,
       currencyCode: currencyCode || 'INR',
     });
     const upcomingFixed = fixedCommitments.total;
@@ -280,7 +281,7 @@ export const CoachInsightCard: React.FC<CoachInsightCardProps> = ({
       selectedCategoryId,
       format: coachFormat,
     });
-  }, [transactions, accounts, categories, monthlyBudget, categoryBudgets, selectedMonth, subscriptions, formatAmount, getTotalSpent, currencyCode, getBudgetBufferAnalysis, selectedCategoryId]);
+  }, [transactions, accounts, categories, monthlyBudget, categoryBudgets, selectedMonth, subscriptions, formatAmount, getTotalSpent, currencyCode, savingsVaults, getBudgetBufferAnalysis, selectedCategoryId]);
 
   // Filter out any dismissed insights (Waterfall: next insight surfaces automatically)
   const activeInsights = useMemo(() => {

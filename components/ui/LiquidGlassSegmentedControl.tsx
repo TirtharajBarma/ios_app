@@ -67,8 +67,8 @@ export const LiquidGlassSegmentedControl = <T extends string = string>({
   useEffect(() => {
     if (segmentWidth > 0) {
       indicatorX.value = withSpring(selectedIndex * segmentWidth, {
-        damping: 19,
-        stiffness: 220,
+        damping: 25,
+        stiffness: 280,
         mass: 0.7,
       });
     }

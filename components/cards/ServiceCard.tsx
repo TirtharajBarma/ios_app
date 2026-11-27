@@ -1,6 +1,6 @@
 import React, { memo } from "react";
 import { View, type StyleProp, type ViewStyle } from "react-native";
-import Animated, { FadeInUp } from "react-native-reanimated";
+import Animated, { LinearTransition } from "react-native-reanimated";
 import { Card, AppText, LogoCircle } from "@/components/ui";
 import { colors, radius, hexToRGBA } from "@/constants";
 import type { Service } from "@/assets/data/services";
@@ -21,7 +21,7 @@ function ServiceCard({ service, index, onPress, style }: ServiceCardProps) {
 
   return (
     <Animated.View
-      entering={FadeInUp.delay(index * 30).springify().mass(0.6).damping(18).stiffness(120)}
+      layout={LinearTransition.springify().damping(28).stiffness(280)}
       style={style}
     >
       <Card

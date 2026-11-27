@@ -110,10 +110,13 @@ export default function AutoTrackingScreen() {
       const { accessToken, refreshToken, expiresIn } = authResponse.authentication;
       (async () => {
         const email = (await fetchGoogleUserEmail(accessToken)) || 'Bank Gmail';
+        const usedClientId =
+          Platform.OS === 'ios' ? googleIosClientId : googleWebClientId || googleIosClientId;
         await saveGmailSession({
           accessToken,
           refreshToken,
           expiresAt: expiresIn ? Date.now() + expiresIn * 1000 : undefined,
+          clientId: usedClientId,
           userEmail: email,
           connectedAt: Date.now(),
         });
@@ -146,7 +149,7 @@ export default function AutoTrackingScreen() {
     Haptics.selectionAsync().catch(() => {});
     setIsGmailSyncing(true);
     try {
-      const result = await syncGmailTransactions(true);
+      const result = await syncGmailTransactions(false);
       if (result.success) {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
         Alert.alert(

@@ -15,7 +15,7 @@
  */
 import React, { memo, forwardRef } from "react";
 import { View, type StyleProp, type ViewStyle } from "react-native";
-import Animated, { FadeInUp } from "react-native-reanimated";
+import Animated, { FadeIn } from "react-native-reanimated";
 import AppText from "./AppText";
 import AppButton from "./AppButton";
 import { colors, spacing } from "@/constants";
@@ -48,8 +48,9 @@ const EmptyState = forwardRef<View, EmptyStateProps>(function EmptyState(
   ref
 ) {
   return (
-    <View
+    <Animated.View
       ref={ref}
+      entering={FadeIn.duration(200)}
       style={[
         {
           alignItems: "center",
@@ -61,8 +62,7 @@ const EmptyState = forwardRef<View, EmptyStateProps>(function EmptyState(
       ]}
     >
       {icon && (
-        <Animated.View
-          entering={FadeInUp.delay(0).springify().damping(20)}
+        <View
           style={{
             width: 64,
             height: 64,
@@ -74,10 +74,10 @@ const EmptyState = forwardRef<View, EmptyStateProps>(function EmptyState(
           }}
         >
           {icon}
-        </Animated.View>
+        </View>
       )}
 
-      <Animated.View entering={FadeInUp.delay(80).springify().damping(20)}>
+      <View>
         <AppText
           variant="headline"
           align="center"
@@ -85,10 +85,10 @@ const EmptyState = forwardRef<View, EmptyStateProps>(function EmptyState(
         >
           {title}
         </AppText>
-      </Animated.View>
+      </View>
 
       {subtitle && (
-        <Animated.View entering={FadeInUp.delay(140).springify().damping(20)}>
+        <View>
           <AppText
             variant="subheadline"
             color={colors.textSecondary}
@@ -97,17 +97,17 @@ const EmptyState = forwardRef<View, EmptyStateProps>(function EmptyState(
           >
             {subtitle}
           </AppText>
-        </Animated.View>
+        </View>
       )}
 
       {actionLabel && onAction && (
-        <Animated.View entering={FadeInUp.delay(200).springify().damping(20)}>
+        <View>
           <AppButton variant="primary" onPress={onAction}>
             {actionLabel}
           </AppButton>
-        </Animated.View>
+        </View>
       )}
-    </View>
+    </Animated.View>
   );
 });
 

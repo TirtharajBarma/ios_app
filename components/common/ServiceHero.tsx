@@ -46,7 +46,7 @@ function ServiceHero({ name, category, brandColor, iconUrl, whiteBackground, web
       </Animated.View>
 
       {/* Service metadata fade-in */}
-      <Animated.View entering={FadeIn.delay(200).duration(300)} style={styles.textWrapper}>
+      <Animated.View entering={FadeIn.duration(200)} style={styles.textWrapper}>
         <AppText variant="title1" weight="800" align="center" color={colors.white}>
           {name}
         </AppText>

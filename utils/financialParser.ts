@@ -1,4 +1,5 @@
 import { TransactionType, PendingTransaction } from '@/types/expense';
+import { identifyCanonicalMerchant } from '@/services/nlp/merchantCatalog';
 
 export interface ParsedFinancialMessage {
   isFinancial: boolean;
@@ -14,12 +15,16 @@ export interface ParsedFinancialMessage {
   reason?: string;
 }
 
-// Anti-patterns that disqualify an SMS from being a real monetary transaction
-const OTP_OR_AUTH_PATTERNS = [
-  /\b(otp|one[- ]time[- ]password|verification[- ]code|secret[- ]code|auth[- ]code|security[- ]code)\b/i,
-  /\bdo not share\b/i,
+// Strong OTP / 2FA patterns that always disqualify a message
+const STRONG_OTP_PATTERNS = [
+  /\b(one[- ]time[- ]password|verification[- ]code|secret[- ]code|auth[- ]code|security[- ]code|login code)\b/i,
+  /\b(is your otp|otp (?:is|for)|enter (?:this )?otp|use otp)\b/i,
   /\bvalid for \d+\s*(mins?|minutes?|secs?|seconds?)\b/i,
-  /\blogin code\b/i,
+];
+
+const SOFT_OTP_PATTERNS = [
+  /\botp\b/i,
+  /\bdo not share\b/i,
 ];
 
 const PROMOTIONAL_OR_SPAM_PATTERNS = [
@@ -37,31 +42,35 @@ const PROMOTIONAL_OR_SPAM_PATTERNS = [
 // Currency regex symbols & codes
 const CURRENCY_REGEX_PART = '(?:INR|Rs\\.?|₹|USD|\\$|EUR|€|GBP|£|AED|CAD|AUD|SGD)';
 
-// Known merchant to category mappings
+// Known merchant to category mappings (aligned with ExpenseCategory IDs)
 const MERCHANT_CATEGORY_KEYWORDS: Record<string, string[]> = {
-  'food': [
-    'swiggy', 'zomato', 'starbucks', 'mcdonald', 'kfc', 'burger king', 'domino', 'pizza',
-    'cafe', 'coffee', 'restaurant', 'bakery', 'eats', 'diner', 'subway', 'barbeque'
-  ],
-  'groceries': [
+  cat_food: [
+    'swiggy', 'zomato', 'starbucks', 'mcdonald', 'mcdonalds', 'kfc', 'burger king', 'domino', 'dominos',
+    'pizza', 'cafe', 'coffee', 'restaurant', 'bakery', 'eats', 'diner', 'subway', 'barbeque',
     'blinkit', 'zepto', 'instamart', 'bigbasket', 'dmart', 'spencer', 'grocery', 'supermarket',
-    'nature basket', 'reliance retail', 'fresh'
+    'nature basket', 'reliance retail', 'freshmart', 'chaayos', 'chai point', 'blue tokai',
   ],
-  'commute': [
-    'uber', 'ola', 'rapido', 'metro', 'irctc', 'fastag', 'petrol', 'fuel', 'shell', 'hpcl',
-    'bpcl', 'iocl', 'flight', 'indigo', 'air india', 'makemytrip', 'parking'
+  cat_trans: [
+    'uber', 'ola', 'rapido', 'blusmart', 'metro', 'irctc', 'fastag', 'petrol', 'fuel', 'shell', 'hpcl',
+    'bpcl', 'iocl', 'indian oil', 'flight', 'indigo', 'air india', 'makemytrip', 'parking', 'railway',
   ],
-  'shopping': [
+  cat_shop: [
     'amazon', 'flipkart', 'myntra', 'zara', 'h&m', 'ajio', 'meesho', 'nykaa', 'apple', 'croma',
-    'uniqlo', 'ikea', 'tata cliq'
+    'uniqlo', 'ikea', 'tata cliq', 'decathlon',
   ],
-  'entertainment': [
+  cat_ent: [
     'netflix', 'spotify', 'hotstar', 'prime video', 'youtube', 'bookmyshow', 'cinema', 'pvr',
-    'inox', 'playstation', 'steam'
+    'inox', 'playstation', 'steam',
   ],
-  'bills': [
+  cat_util: [
     'electricity', 'bescom', 'water bill', 'gas bill', 'airtel', 'jio', 'vi prepaid', 'vi postpaid',
-    'broadband', 'recharge', 'wifi'
+    'broadband', 'recharge', 'wifi', 'tata play',
+  ],
+  cat_health: [
+    'pharmacy', 'hospital', 'doctor', 'medicine', 'apollo', 'pharmeasy', '1mg', 'cult.fit', 'cultfit',
+  ],
+  cat_fin: [
+    'zerodha', 'groww', 'indmoney', 'cred', 'mutual fund', 'sip', 'insurance',
   ],
 };
 
@@ -72,13 +81,125 @@ function formatTodayDate(now: Date = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function hasWholeKeyword(haystack: string, keyword: string): boolean {
+  if (!haystack || !keyword) return false;
+  const pattern = new RegExp(`(^|[^a-z0-9])${escapeRegExp(keyword.toLowerCase())}([^a-z0-9]|$)`, 'i');
+  return pattern.test(haystack);
+}
+
+/**
+ * Strips common email disclaimers, security tips, and unsubscribe footers
+ * so marketing/security boilerplate doesn't hijack parsing or reject real alerts.
+ */
+function stripEmailFooters(cleanText: string): string {
+  const footerMarkers = [
+    /\bplease do not reply to this (?:auto[- ]?generated )?e-?mail\b/i,
+    /\bthis is an? (?:system|auto)[- ]?generated (?:e-?mail|message|alert)\b/i,
+    /\bif you did not (?:authorize|initiate|make|perform) this\b/i,
+    /\b(?:never|do not) share your (?:otp|pin|cvv|password|card details)\b/i,
+    /\bfor any (?:queries|assistance|clarification|dispute),?\s*(?:please\s+)?(?:call|contact|write|visit)\b/i,
+    /\bto unsubscribe\b/i,
+    /\bterms\s*(?:and|&)\s*conditions apply\b/i,
+    /\b(?:warm regards|thanks\s*(?:and|&)\s*regards)\b/i,
+  ];
+
+  let cutIdx = cleanText.length;
+  for (const marker of footerMarkers) {
+    const idx = cleanText.search(marker);
+    if (idx >= 40 && idx < cutIdx) {
+      cutIdx = idx;
+    }
+  }
+  return cleanText.slice(0, cutIdx).trim();
+}
+
+const MONTH_MAP: Record<string, number> = {
+  jan: 0, january: 0,
+  feb: 1, february: 1,
+  mar: 2, march: 2,
+  apr: 3, april: 3,
+  may: 4,
+  jun: 5, june: 5,
+  jul: 6, july: 6,
+  aug: 7, august: 7,
+  sep: 8, sept: 8, september: 8,
+  oct: 9, october: 9,
+  nov: 10, november: 10,
+  dec: 11, december: 11,
+};
+
+function extractTransactionDate(text: string, fallbackTimestamp: number): string {
+  const fallbackStr = formatTodayDate(new Date(fallbackTimestamp));
+  const checkWindow = (candidate: Date): string | null => {
+    if (isNaN(candidate.getTime())) return null;
+    const diffDays = (candidate.getTime() - fallbackTimestamp) / (1000 * 60 * 60 * 24);
+    if (diffDays <= 2 && diffDays >= -45) {
+      return formatTodayDate(candidate);
+    }
+    return null;
+  };
+
+  // YYYY-MM-DD
+  const isoMatch = text.match(/\b(20\d{2})[-/](0?[1-9]|1[0-2])[-/](0?[1-9]|[12]\d|3[01])\b/);
+  if (isoMatch) {
+    const res = checkWindow(new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]), 12));
+    if (res) return res;
+  }
+
+  // DD-MMM-YYYY or DD MMM YY (e.g. 08-OCT-26, 26 Nov 2026)
+  const dmyAlpha = text.match(/\b(0?[1-9]|[12]\d|3[01])[-\s/]([A-Za-z]{3,9})[-\s,/]+(\d{2,4})\b/);
+  if (dmyAlpha) {
+    const mIdx = MONTH_MAP[dmyAlpha[2].toLowerCase()];
+    if (mIdx !== undefined) {
+      let yr = Number(dmyAlpha[3]);
+      if (yr < 100) yr += 2000;
+      const res = checkWindow(new Date(yr, mIdx, Number(dmyAlpha[1]), 12));
+      if (res) return res;
+    }
+  }
+
+  // DD-MM-YYYY or DD/MM/YY
+  const dmyNum = text.match(/\b(0?[1-9]|[12]\d|3[01])[-/](0?[1-9]|1[0-2])[-/](\d{2,4})\b/);
+  if (dmyNum) {
+    let yr = Number(dmyNum[3]);
+    if (yr < 100) yr += 2000;
+    const res = checkWindow(new Date(yr, Number(dmyNum[2]) - 1, Number(dmyNum[1]), 12));
+    if (res) return res;
+  }
+
+  return fallbackStr;
+}
+
 /** Same regex, but the leading optional currency group becomes mandatory. */
 function withRequiredCurrency(re: RegExp): RegExp {
   return new RegExp(re.source.replace(`(${CURRENCY_REGEX_PART})?`, `(${CURRENCY_REGEX_PART})`), re.flags);
 }
 
+function detectTransactionDirection(text: string): TransactionType | undefined {
+  const isDebit = /\b(debited|spent|paid|withdrawn|purchase|deducted|charged|sent|transfer(?:red)?|txn|tranx|transaction|swiped|used|payment|auto[- ]?debit)\b/i.test(text);
+  const isCredit = /\b(credited|received|deposited|refund(?:ed)?|cashback|salary|added to account|reversal|reversed)\b/i.test(text);
+
+  if (isDebit && !isCredit) return 'expense';
+  if (isCredit && !isDebit) return 'income';
+  if (!isDebit && !isCredit) return undefined;
+
+  if (/\b(?:debited\s+from|spent\s+on|spent\s+at|paid\s+to|charged\s+(?:to|on)|withdrawn\s+from)\b/i.test(text)) {
+    return 'expense';
+  }
+  if (/\b(refund(?:ed)?|cashback|reversal|reversed|salary|credited\s+to)\b/i.test(text)) {
+    return 'income';
+  }
+  const debitIdx = text.search(/\b(debited|spent|paid|withdrawn|transferred|swiped|charged|deducted)\b/i);
+  const creditIdx = text.search(/\b(credited|received|deposited)\b/i);
+  return debitIdx < 0 ? 'income' : creditIdx < 0 ? 'expense' : debitIdx < creditIdx ? 'expense' : 'income';
+}
+
 /**
- * Parses raw SMS or notification body to identify financial transactions.
+ * Parses raw SMS, email, or notification body to identify financial transactions.
  */
 export function parseFinancialText(
   text: string,
@@ -89,56 +210,36 @@ export function parseFinancialText(
     return { isFinancial: false, confidence: 0, reason: 'Empty text' };
   }
 
-  const cleanText = text.replace(/\s+/g, ' ').trim();
+  const rawClean = text.replace(/\s+/g, ' ').trim();
+  const cleanText = stripEmailFooters(rawClean);
+  const primarySegment = cleanText.slice(0, 320);
 
   // 1. Filter out OTP / 2FA / Authentication messages
-  for (const pattern of OTP_OR_AUTH_PATTERNS) {
+  for (const pattern of STRONG_OTP_PATTERNS) {
     if (pattern.test(cleanText)) {
       return { isFinancial: false, confidence: 0, reason: 'OTP or security code detected' };
     }
   }
 
-  // 2. Filter out Spam / Promotional messages
+  // 2. Filter out Spam / Promotional messages (on main content, after footer stripping)
   for (const pattern of PROMOTIONAL_OR_SPAM_PATTERNS) {
     if (pattern.test(cleanText)) {
       return { isFinancial: false, confidence: 0, reason: 'Promotional or marketing text detected' };
     }
   }
 
-  // 3. Determine Transaction Type (Expense vs Income)
-  let type: TransactionType | undefined;
-  const isDebit = /\b(debited|spent|paid|withdrawn|purchase|deducted|charged|sent|transfer(?:red)?|txn|tranx|transaction|swiped|used|payment)\b/i.test(cleanText);
-  const isCredit = /\b(credited|received|deposited|refund(?:ed)?|cashback|salary|added to account|reversal|reversed)\b/i.test(cleanText);
-
-  if (isDebit && !isCredit) {
-    type = 'expense';
-  } else if (isCredit && !isDebit) {
-    type = 'income';
-  } else if (isDebit && isCredit) {
-    // Both appear: check if it's a refund/reversal or an actual spend debited from account
-    if (/\b(refund|cashback|reversal|reversed|salary)\b/i.test(cleanText)) {
-      type = 'income';
-    } else if (/\b(?:debited\s+from|spent\s+on|paid\s+to|charged\s+to)\b/i.test(cleanText)) {
-      type = 'expense';
-    } else {
-      // "txn"/"transaction" are nouns, not directions: only real verbs take part in the tie-break
-      const debitIdx = cleanText.search(/\b(debited|spent|paid|withdrawn|transferred|swiped)\b/i);
-      const creditIdx = cleanText.search(/\b(credited|received|deposited)\b/i);
-      type = debitIdx < 0 ? 'income' : creditIdx < 0 ? 'expense' : debitIdx < creditIdx ? 'expense' : 'income';
-    }
-  } else {
-    // Neither debit nor credit found
+  // 3. Determine Transaction Type (check opening alert segment first so footer words don't flip direction)
+  const type = detectTransactionDirection(primarySegment) ?? detectTransactionDirection(cleanText);
+  if (!type) {
     return { isFinancial: false, confidence: 0, reason: 'No debit/credit transaction verb found' };
   }
 
   // 4. Extract Amount and Currency
-  // Match patterns like: "INR 450.00", "Rs. 1,200", "Rs 500", "₹350", "$24.99", "Rs 450/-"
   let extractedAmount: number | undefined;
   let extractedCurrency = 'INR';
 
-  // Specific regex looking for amount near action verbs
   const contextualAmountRegex = new RegExp(
-    `(?:(?:debited|spent|paid|credited|received|refund(?:ed)?|withdrawn|purchase(?: of)?|transferred|transfer of|txn of|tranx of|transaction of|payment of|swiped for|sent)\\s*(?:by|with|for|of|to)?\\s*)` +
+    `(?:(?:debited|spent|paid|credited|received|refund(?:ed)?|withdrawn|purchase(?: of)?|transferred|transfer of|txn of|tranx of|transaction of|payment of|swiped for|charged(?: for)?|sent)\\s*(?:by|with|for|of|to)?\\s*)` +
     `(${CURRENCY_REGEX_PART})?\\s*([0-9]+(?:,[0-9]+)*(?:\\.[0-9]{1,2})?)`,
     'i'
   );
@@ -154,22 +255,34 @@ export function parseFinancialText(
     'i'
   );
 
-  // Balances and limits are never the transaction amount ("Avl Bal INR 5,000.00", "balance is Rs 5,000").
-  const textForAmount = cleanText.replace(
-    new RegExp(
-      `\\b(?:(?:avl|avail(?:able)?|total|closing|current|ledger)\\s+)?(?:bal(?:ance)?|limit)\\b\\s*(?:is|of|:|-)?\\s*(?:${CURRENCY_REGEX_PART})?\\s*[0-9][0-9,]*(?:\\.[0-9]+)?(?:\\s*(?:cr|dr)\\b)?`,
-      'gi'
-    ),
-    ' '
-  );
+  // Strip balances, limits, and cashback/reward caps before matching amounts
+  const stripNonTxAmounts = (s: string) =>
+    s
+      .replace(
+        new RegExp(
+          `\\b(?:(?:avl|avail(?:able)?|total|closing|current|ledger|credit)\\s+)*(?:bal(?:ance)?|limit)\\b\\s*(?:is|of|:|-)?\\s*(?:${CURRENCY_REGEX_PART})?\\s*[0-9][0-9,]*(?:\\.[0-9]+)?(?:\\s*(?:cr|dr)\\b)?`,
+          'gi'
+        ),
+        ' '
+      )
+      .replace(
+        new RegExp(
+          `\\b(?:cashback|save|discount|win)\\s+(?:up\\s*to|of)\\s*(?:${CURRENCY_REGEX_PART})?\\s*[0-9][0-9,]*(?:\\.[0-9]+)?`,
+          'gi'
+        ),
+        ' '
+      );
 
-  // Prefer amounts that carry a currency marker, so a stray number (an a/c or loan number) is never taken.
-  let match =
-    textForAmount.match(withRequiredCurrency(contextualAmountRegex)) ||
-    textForAmount.match(withRequiredCurrency(reverseContextRegex)) ||
-    textForAmount.match(fallbackAmountRegex) ||
-    textForAmount.match(contextualAmountRegex) ||
-    textForAmount.match(reverseContextRegex);
+  const matchAmountIn = (segment: string) =>
+    segment.match(withRequiredCurrency(contextualAmountRegex)) ||
+    segment.match(withRequiredCurrency(reverseContextRegex)) ||
+    segment.match(fallbackAmountRegex) ||
+    segment.match(contextualAmountRegex) ||
+    segment.match(reverseContextRegex);
+
+  const primaryForAmount = stripNonTxAmounts(primarySegment);
+  const fullForAmount = stripNonTxAmounts(cleanText);
+  const match = matchAmountIn(primaryForAmount) || matchAmountIn(fullForAmount);
 
   if (match) {
     const rawCurr = match[1];
@@ -197,6 +310,12 @@ export function parseFinancialText(
     return { isFinancial: false, confidence: 0, reason: 'Could not extract valid transaction amount' };
   }
 
+  // Reject soft OTPs when there wasn't an explicit currency-backed transaction sentence
+  const hasExplicitCurrency = Boolean(match?.[1]);
+  if (!hasExplicitCurrency && SOFT_OTP_PATTERNS.some((p) => p.test(cleanText))) {
+    return { isFinancial: false, confidence: 0, reason: 'OTP or security code detected' };
+  }
+
   // 5. Extract Account / Card identifier (e.g. "a/c ending 1234", "card **5678", "A/c *4321")
   let accountHint: string | undefined;
   const accountMatch = cleanText.match(/(?:a\/c|acct|account|card)\s*(?:no\.?)?\s*(?:ending\s+with\s+|ending\s+|xx+|\*+)?([0-9]{3,4})/i);
@@ -211,65 +330,91 @@ export function parseFinancialText(
     merchant = 'ATM Cash Withdrawal';
   } else {
     const merchantRegexes = [
-      // Standard bank/receipt tables: "To Akhil Mallik RRN...", "Payee: John", "Merchant: Amazon"
-      /(?:^|\s)(?:To|Payee|Merchant)[:\s]+([A-Za-z0-9\s&'.-]{2,30}?)(?=[.,;]|\s+(?:on|via|ref|rrn|date|upi|bal|available|at|\band\b|using|from|info|successful)|$)/i,
+      // Standard bank/receipt tables: "To Akhil Mallik RRN...", "Merchant Name: Amazon", "Payee: John"
+      /(?:^|\s)(?:To|Payee|Merchant(?:\s+Name)?)[:\s]+([A-Za-z0-9\s&'.-]{2,35}?)(?=[.,;]|\s+(?:on|via|ref|rrn|date|upi|bal|available|at|\band\b|using|from|info|successful)|$)/i,
       // "at STARBUCKS", "spent at STARBUCKS", "purchase at STORE", "shopping at STORE"
-      /(?:at|spent\s+at|purchase\s+at|shopping\s+at)\s+([A-Za-z0-9\s&'.-]{2,30}?)(?=[.,;]|\s+(?:on|via|ref|rrn|date|upi|bal|available|at|\band\b|using|from|info|successful)|$)/i,
+      /(?:at|spent\s+at|purchase\s+at|shopping\s+at)\s+([A-Za-z0-9\s&'.-]{2,35}?)(?=[.,;]|\s+(?:on|via|ref|rrn|date|upi|bal|available|at|\band\b|using|from|info|successful)|$)/i,
       // "paid Rs. 10 to STARBUCKS", "sent INR 500 to RAMESH", "debited towards AKHIL", "payment of Rs 14 to STORE"
-      /(?:paid|sent|transferred|debited|payment(?:\s+of)?)\s+(?:(?:INR|Rs\.?|₹|USD|$|EUR|€|GBP|£)\s*[0-9,.]+\s+)?(?:to|towards)\s+([A-Za-z0-9\s&'.-]{2,30}?)(?=[.,;]|\s+(?:on|via|ref|rrn|date|upi|bal|available|at|\band\b|using|from|info|successful)|$)/i,
+      /(?:paid|sent|transferred|debited|payment(?:\s+of)?)\s+(?:(?:INR|Rs\.?|₹|USD|\$|EUR|€|GBP|£)\s*[0-9,.]+\s+)?(?:to|towards)\s+([A-Za-z0-9\s&'.-]{2,35}?)(?=[.,;]|\s+(?:on|via|ref|rrn|date|upi|bal|available|at|\band\b|using|from|info|successful)|$)/i,
       // "paid to STARBUCKS", "sent to RAMESH", "payment to JOHN"
-      /(?:paid\s+to|transfer(?:red)?\s+to|sent\s+to|payment\s+to)\s+([A-Za-z0-9\s&'.-]{2,30}?)(?=[.,;]|\s+(?:on|via|ref|rrn|date|upi|bal|available|at|\band\b|using|from|info|successful)|$)/i,
+      /(?:paid\s+to|transfer(?:red)?\s+to|sent\s+to|payment\s+to)\s+([A-Za-z0-9\s&'.-]{2,35}?)(?=[.,;]|\s+(?:on|via|ref|rrn|date|upi|bal|available|at|\band\b|using|from|info|successful)|$)/i,
       // "to VPA swiggy@icici", "to user@upi"
       /(?:vpa|upi\s+id)\s+([A-Za-z0-9._-]+@[A-Za-z0-9]+)/i,
       // "by UPI/Swiggy" or "towards UPI/swiggy@icici" or "UPI/P2M/123/Swiggy"
-      /(?:towards|by|via)\s+upi\/(?:[A-Za-z0-9_]+\/)?([A-Za-z0-9\s&'.-]{2,25})/i,
+      /(?:towards|by|via)\s+upi\/(?:[A-Za-z0-9_]+\/)?([A-Za-z0-9\s&'.-]{2,30})/i,
       // "to STARBUCKS"
-      /\bto\s+([A-Za-z0-9\s&'.-]{2,30}?)(?=[.,;]|\s+(?:on|via|ref|rrn|date|upi|bal|available|at|\band\b|using|from|info|successful)|$)/i,
+      /\bto\s+([A-Za-z0-9\s&'.-]{2,35}?)(?=[.,;]|\s+(?:on|via|ref|rrn|date|upi|bal|available|at|\band\b|using|from|info|successful)|$)/i,
       // "info: POS 1234 STARBUCKS"
-      /(?:info[:\s]+)([A-Za-z0-9\s&'.-]{2,30})/i,
+      /(?:info[:\s]+)([A-Za-z0-9\s&'.-]{2,35})/i,
     ];
 
     for (const regex of merchantRegexes) {
-      const mMatch = cleanText.match(regex);
+      const mMatch = primarySegment.match(regex) || cleanText.match(regex);
       if (mMatch && mMatch[1]) {
         let candidate = mMatch[1].trim();
-        // Stop at the end of the sentence or where a balance statement starts
         candidate = candidate.split(/\.\s|\s(?:avl|avail(?:able)?|bal(?:ance)?)\b/i)[0].trim().replace(/[.,;:]+$/, '');
-        // "UPI-ZOMATO-123" -> "ZOMATO"
         const upiWrapped = candidate.match(/^UPI[-/]([A-Za-z][A-Za-z &]*?)(?:[-/]\d+)?$/i);
         if (upiWrapped) candidate = upiWrapped[1].trim();
-        // Disqualify if candidate looks like a currency amount (e.g. "Rs 250.00", "INR 500")
         if (new RegExp(`^${CURRENCY_REGEX_PART}\\s*[0-9]+`, 'i').test(candidate) || /^[0-9,.]+$/.test(candidate)) {
           continue;
         }
-        // Disqualify phrases describing the transaction rather than the payee/merchant
-        if (/(?:transaction|alert|statement|notification|inr|rs|ending|card|payment|debited|credited)/i.test(candidate)) {
+        if (/ (?:transaction|alert|statement|notification|inr|rs|ending|card|payment|debited|credited) /i.test(` ${candidate} `)) {
           continue;
         }
-        // Disqualify generic bank/system words
-        if (/^(your|account|bank|branch|a\/c|card|the|my|upi|ref|ref no|vpa|avail|bal|balance|limit|pos|txn|tranx)$/i.test(candidate)) {
+        if (/^(your|account|bank|branch|a\/c|card|the|my|upi|ref|ref no|vpa|avail|bal|balance|limit|pos|txn|tranx|our|us|serve|you)$/i.test(candidate)) {
           continue;
         }
         if (candidate.length >= 2) {
-          merchant = candidate;
+          const canonical = identifyCanonicalMerchant(candidate);
+          merchant = canonical ? canonical.name : candidate;
           break;
         }
       }
     }
-  }
 
-  // 7. Auto-suggest Category
-  let categorySuggestion: string | undefined;
-  const searchCorpus = `${merchant || ''} ${cleanText}`.toLowerCase();
-  for (const [catKey, keywords] of Object.entries(MERCHANT_CATEGORY_KEYWORDS)) {
-    if (keywords.some((kw) => searchCorpus.includes(kw))) {
-      categorySuggestion = catKey;
-      break;
+    // Fallback: match a known merchant directly in the opening alert text
+    if (!merchant) {
+      const canonical = identifyCanonicalMerchant(primarySegment);
+      if (canonical) {
+        merchant = canonical.name;
+      }
     }
   }
 
-  // 8. Date the message was received (a delayed notification must not be booked on a later day)
-  const date = formatTodayDate(new Date(receivedTimestamp));
+  // 7. Auto-suggest Category (merchant first, then opening alert text with whole-word boundaries)
+  let categorySuggestion: string | undefined;
+  const canonicalForCat = merchant ? identifyCanonicalMerchant(merchant) : null;
+  if (canonicalForCat) {
+    categorySuggestion = canonicalForCat.defaultCategoryId;
+  }
+
+  if (!categorySuggestion && merchant) {
+    for (const [catKey, keywords] of Object.entries(MERCHANT_CATEGORY_KEYWORDS)) {
+      if (keywords.some((kw) => hasWholeKeyword(merchant!, kw))) {
+        categorySuggestion = catKey;
+        break;
+      }
+    }
+  }
+
+  if (!categorySuggestion) {
+    const canonicalInBody = identifyCanonicalMerchant(primarySegment);
+    if (canonicalInBody) {
+      categorySuggestion = canonicalInBody.defaultCategoryId;
+    }
+  }
+
+  if (!categorySuggestion) {
+    for (const [catKey, keywords] of Object.entries(MERCHANT_CATEGORY_KEYWORDS)) {
+      if (keywords.some((kw) => hasWholeKeyword(primarySegment, kw))) {
+        categorySuggestion = catKey;
+        break;
+      }
+    }
+  }
+
+  // 8. Extract transaction date when present in text, falling back to receipt timestamp
+  const date = extractTransactionDate(primarySegment, receivedTimestamp);
 
   return {
     isFinancial: true,
@@ -341,4 +486,23 @@ export function createPendingTransactionFromText(
     timestamp: receivedAt,
     status: 'pending',
   };
+}
+
+/**
+ * Sorts pending transactions newest-first (by transaction date descending, then timestamp descending).
+ */
+export function comparePendingTransactionsDesc(
+  a: PendingTransaction,
+  b: PendingTransaction
+): number {
+  const dateA = (a.date || '').slice(0, 10);
+  const dateB = (b.date || '').slice(0, 10);
+  if (dateA !== dateB) {
+    return dateB.localeCompare(dateA);
+  }
+  const tsDiff = (b.timestamp || 0) - (a.timestamp || 0);
+  if (tsDiff !== 0) {
+    return tsDiff;
+  }
+  return (b.id || '').localeCompare(a.id || '');
 }

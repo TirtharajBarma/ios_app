@@ -23,7 +23,6 @@ import { ExpenseHeader } from './ExpenseHeader';
 import { MonthSummary } from './MonthSummary';
 import { CoachInsightCard } from './CoachInsightCard';
 import { MoneyFlowCard } from './MoneyFlowCard';
-import { SavingsGoalsPill } from './SavingsGoalsPill';
 import { BudgetCard } from './BudgetCard';
 import { AccountsSection } from './AccountsSection';
 import { FixedBottomNav, ExpenseTabType } from './FixedBottomNav';
@@ -80,58 +79,6 @@ export const ExpenseDashboard: React.FC = () => {
       });
     }, [])
   );
-
-  // Staggered load animation values.
-  //
-  // These start at 0 and are driven once per mount, by the effect below. They
-  // are deliberately NOT seeded from, or gated on, any store flag: the flag
-  // used for this (`hasInitialAppLoaded`) was persisted, so `persist.rehydrate()`
-  // and the iOS App Intent's read-modify-write of the same AsyncStorage file
-  // could both reset it after the header had already animated in, which blanked
-  // the whole top section. Nothing outside this component can reach these
-  // values now.
-  const headerAnim = useRef(new Animated.Value(0)).current;
-  const flowAnim = useRef(new Animated.Value(0)).current;
-  const budgetAnim = useRef(new Animated.Value(0)).current;
-  const accountsAnim = useRef(new Animated.Value(0)).current;
-  const hasRunEntranceAnim = useRef(false);
-
-  useEffect(() => {
-    if (hasRunEntranceAnim.current) return;
-    hasRunEntranceAnim.current = true;
-
-    headerAnim.setValue(0);
-    flowAnim.setValue(0);
-    budgetAnim.setValue(0);
-    accountsAnim.setValue(0);
-
-    Animated.stagger(70, [
-      Animated.spring(headerAnim, {
-        toValue: 1,
-        tension: 60,
-        friction: 8,
-        useNativeDriver: true,
-      }),
-      Animated.spring(flowAnim, {
-        toValue: 1,
-        tension: 60,
-        friction: 8,
-        useNativeDriver: true,
-      }),
-      Animated.spring(budgetAnim, {
-        toValue: 1,
-        tension: 60,
-        friction: 8,
-        useNativeDriver: true,
-      }),
-      Animated.spring(accountsAnim, {
-        toValue: 1,
-        tension: 60,
-        friction: 8,
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, []);
 
   const [txModalPrefill, setTxModalPrefill] = useState<{
     tab?: 'expense' | 'income' | 'transfer' | 'debt';
@@ -211,25 +158,13 @@ export const ExpenseDashboard: React.FC = () => {
         showsVerticalScrollIndicator={false}
       >
         {/* Top Header & Month Summary */}
-        <Animated.View
-          style={{
-            opacity: headerAnim,
-            transform: [
-              {
-                translateY: headerAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [14, 0],
-                }),
-              },
-            ],
-          }}
-        >
+        <View>
           <ExpenseHeader
             onAddPress={handleAddPress}
             onFilterPress={handleFilterPress}
           />
           <MonthSummary onCategorySelect={handleCategorySelect} />
-        </Animated.View>
+        </View>
 
         {/* The one quiet coach line; renders nothing unless there is something worth saying */}
         {transactions.length > 0 && (
@@ -385,61 +320,19 @@ export const ExpenseDashboard: React.FC = () => {
         )}
 
         {/* Money Flow Card */}
-        <Animated.View
-          style={{
-            opacity: flowAnim,
-            transform: [
-              {
-                translateY: flowAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [18, 0],
-                }),
-              },
-            ],
-          }}
-        >
+        <View>
           <MoneyFlowCard />
-          <SavingsGoalsPill
-            onPress={() => {
-              setAccountsModalTab('goals');
-              setShowAccountsModal(true);
-            }}
-          />
-        </Animated.View>
+        </View>
 
         {/* Budget Card with Donut Chart */}
-        <Animated.View
-          style={{
-            opacity: budgetAnim,
-            transform: [
-              {
-                translateY: budgetAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [22, 0],
-                }),
-              },
-            ],
-          }}
-        >
+        <View>
           <BudgetCard />
-        </Animated.View>
+        </View>
 
         {/* Accounts Section */}
-        <Animated.View
-          style={{
-            opacity: accountsAnim,
-            transform: [
-              {
-                translateY: accountsAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [26, 0],
-                }),
-              },
-            ],
-          }}
-        >
-          <AccountsSection onAccountPress={handleAccountPress} />
-        </Animated.View>
+        <View>
+          <AccountsSection onAccountPress={handleAccountPress} onGoalsPress={handleOpenGoals} />
+        </View>
       </ScrollView>
 
       {/* Add Transaction Modal */}

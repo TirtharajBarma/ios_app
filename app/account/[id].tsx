@@ -3,6 +3,7 @@ import {
   View,
   StyleSheet,
   ScrollView,
+  FlatList,
   TouchableOpacity,
   Pressable,
   Platform,
@@ -27,7 +28,7 @@ import {
 import * as Haptics from 'expo-haptics';
 import { AppText, NativeLiquidMenu } from '@/components/ui';
 import type { MenuAction } from '@/components/ui';
-import { useExpenseStore } from '@/store/useExpenseStore';
+import { useExpenseStore, compareTransactions } from '@/store/useExpenseStore';
 import { useShallow } from 'zustand/react/shallow';
 import { expenseColors } from '@/constants/expenseColors';
 import { ExpenseAccount, ExpenseTransaction, ExpenseCategory } from '@/types/expense';
@@ -177,17 +178,16 @@ export default function AccountDetailScreen() {
     return accountTransactions;
   }, [accountTransactions, activeFilter]);
 
-  // Group transactions by date
+  // Group transactions by date (newest date & newest transaction first)
   const groupedTxs = useMemo(() => {
     const groups: Record<string, ExpenseTransaction[]> = {};
-    filteredTxs.forEach((tx) => {
-      const d = tx.date || new Date().toISOString().split('T')[0];
+    const sorted = [...filteredTxs].sort(compareTransactions);
+    sorted.forEach((tx) => {
+      const d = (tx.date || new Date().toISOString().split('T')[0]).slice(0, 10);
       if (!groups[d]) groups[d] = [];
       groups[d].push(tx);
     });
-    return Object.entries(groups).sort(
-      ([dateA], [dateB]) => new Date(dateB).getTime() - new Date(dateA).getTime()
-    );
+    return Object.entries(groups).sort(([dateA], [dateB]) => dateB.localeCompare(dateA));
   }, [filteredTxs]);
 
   const formatDateHeader = (dateStr: string) => {
@@ -327,134 +327,141 @@ export default function AccountDetailScreen() {
         </TouchableOpacity>
       </View>
 
-      <ScrollView
+      <FlatList
         style={styles.scroll}
         contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(insets.bottom, 24) + 40 }]}
         showsVerticalScrollIndicator={false}
-      >
-        {/* Account Hero Card */}
-        <View style={styles.heroCard}>
-          <View style={styles.heroTopRow}>
-            <View style={styles.heroIconWrapper}>
-              <AccountIcon name={account?.name} type={account?.type || 'savings'} size={24} containerSize={50} borderRadius={16} />
-            </View>
-            <View style={styles.heroInfoCol}>
-              <AppText style={styles.heroAccountName} numberOfLines={1}>{account?.name || 'Account'}</AppText>
-              <AppText style={styles.heroAccountType}>{getAccountTypeLabel(account?.type)}</AppText>
-            </View>
-            {dueStatus?.hasDueInfo && (
-              <View
-                style={[
-                  styles.dueBadge,
-                  dueStatus.status === 'paid'
-                    ? styles.dueBadgePaid
-                    : dueStatus.isUrgent
-                    ? styles.dueBadgeUrgent
-                    : styles.dueBadgeUpcoming,
-                ]}
-              >
+        data={groupedTxs}
+        keyExtractor={([dateKey]) => dateKey}
+        initialNumToRender={8}
+        maxToRenderPerBatch={10}
+        windowSize={7}
+        removeClippedSubviews={Platform.OS === 'android'}
+        ListHeaderComponent={
+          <View style={styles.listHeaderStack}>
+            {/* Account Hero Card */}
+            <View style={styles.heroCard}>
+              <View style={styles.heroTopRow}>
+                <View style={styles.heroIconWrapper}>
+                  <AccountIcon name={account?.name} type={account?.type || 'savings'} size={24} containerSize={50} borderRadius={16} />
+                </View>
+                <View style={styles.heroInfoCol}>
+                  <AppText style={styles.heroAccountName} numberOfLines={1}>{account?.name || 'Account'}</AppText>
+                  <AppText style={styles.heroAccountType}>{getAccountTypeLabel(account?.type)}</AppText>
+                </View>
+                {dueStatus?.hasDueInfo && (
+                  <View
+                    style={[
+                      styles.dueBadge,
+                      dueStatus.status === 'paid'
+                        ? styles.dueBadgePaid
+                        : dueStatus.isUrgent
+                        ? styles.dueBadgeUrgent
+                        : styles.dueBadgeUpcoming,
+                    ]}
+                  >
+                    <AppText
+                      style={[
+                        styles.dueBadgeText,
+                        dueStatus.status === 'paid'
+                          ? styles.dueBadgePaidText
+                          : dueStatus.isUrgent
+                          ? styles.dueBadgeUrgentText
+                          : styles.dueBadgeUpcomingText,
+                      ]}
+                    >
+                      {dueStatus.badgeLabel}
+                    </AppText>
+                  </View>
+                )}
+              </View>
+
+              {/* Large Main Balance Display */}
+              <View style={styles.heroBalanceBlock}>
+                <AppText style={styles.heroBalanceLabel}>
+                  {isCredit ? 'OUTSTANDING DUE' : 'CURRENT BALANCE'}
+                </AppText>
                 <AppText
                   style={[
-                    styles.dueBadgeText,
-                    dueStatus.status === 'paid'
-                      ? styles.dueBadgePaidText
-                      : dueStatus.isUrgent
-                      ? styles.dueBadgeUrgentText
-                      : styles.dueBadgeUpcomingText,
+                    styles.heroBalanceValue,
+                    isCredit && hasDue && { color: '#FF6B6B' },
                   ]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit={true}
+                  minimumFontScale={0.75}
                 >
-                  {dueStatus.badgeLabel}
+                  {formatAmount(isCredit ? account?.dueAmount || 0 : account?.balance || 0)}
                 </AppText>
-              </View>
-            )}
-          </View>
-
-          {/* Large Main Balance Display */}
-          <View style={styles.heroBalanceBlock}>
-            <AppText style={styles.heroBalanceLabel}>
-              {isCredit ? 'OUTSTANDING DUE' : 'CURRENT BALANCE'}
-            </AppText>
-            <AppText
-              style={[
-                styles.heroBalanceValue,
-                isCredit && hasDue && { color: '#FF6B6B' },
-              ]}
-              numberOfLines={1}
-              adjustsFontSizeToFit={true}
-              minimumFontScale={0.75}
-            >
-              {formatAmount(isCredit ? account?.dueAmount || 0 : account?.balance || 0)}
-            </AppText>
-            {isCredit && (account?.unbilledDue || 0) > 0 && (
-              <AppText style={styles.heroBillingCycleText}>
-                {`Billed ${formatAmount((account?.dueAmount || 0) - (account?.unbilledDue || 0))} • Upcoming ${formatAmount(account?.unbilledDue || 0)}`}
-              </AppText>
-            )}
-            {dueStatus?.billingCycleLabel && (
-              <AppText style={styles.heroBillingCycleText}>
-                {dueStatus.billingCycleLabel}
-              </AppText>
-            )}
-          </View>
-
-          {/* Inflow & Outflow Stats KPIs */}
-          <View style={styles.kpiRow}>
-            <View style={styles.kpiCard}>
-              <View style={styles.kpiIconWrapGreen}>
-                <TrendingUp size={14} color={expenseColors.accentGreen} />
-              </View>
-              <View>
-                <AppText style={styles.kpiLabel}>TOTAL INFLOW</AppText>
-                <AppText style={styles.kpiValueGreen}>+{formatAmount(stats.inflowSum)}</AppText>
-              </View>
-            </View>
-
-            <View style={styles.kpiDivider} />
-
-            <View style={styles.kpiCard}>
-              <View style={styles.kpiIconWrapRed}>
-                <TrendingDown size={14} color="#FF6B6B" />
-              </View>
-              <View>
-                <AppText style={styles.kpiLabel}>TOTAL OUTFLOW</AppText>
-                <AppText style={styles.kpiValueRed}>-{formatAmount(stats.outflowSum)}</AppText>
-              </View>
-            </View>
-          </View>
-        </View>
-
-        {/* Filter Bar Pills */}
-        <View style={styles.filterSection}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterPillsRow}>
-            {[
-              { id: 'all', label: `All (${accountTransactions.length})` },
-              { id: 'expense', label: `Expenses (${stats.expenseCount})` },
-              { id: 'income', label: `Income (${stats.incomeCount})` },
-              { id: 'transfer', label: `Transfers (${stats.transferCount})` },
-              { id: 'debt', label: `Debts (${stats.debtCount})` },
-            ].map((tab) => {
-              const isActive = activeFilter === tab.id;
-              return (
-                <TouchableOpacity
-                  key={tab.id}
-                  style={[styles.filterPill, isActive && styles.filterPillActive]}
-                  onPress={() => {
-                    Haptics.selectionAsync().catch(() => {});
-                    setActiveFilter(tab.id as FilterType);
-                  }}
-                  activeOpacity={0.75}
-                >
-                  <AppText style={[styles.filterPillText, isActive && styles.filterPillTextActive]}>
-                    {tab.label}
+                {isCredit && (account?.unbilledDue || 0) > 0 && (
+                  <AppText style={styles.heroBillingCycleText}>
+                    {`Billed ${formatAmount((account?.dueAmount || 0) - (account?.unbilledDue || 0))} • Upcoming ${formatAmount(account?.unbilledDue || 0)}`}
                   </AppText>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-        </View>
+                )}
+                {dueStatus?.billingCycleLabel && (
+                  <AppText style={styles.heroBillingCycleText}>
+                    {dueStatus.billingCycleLabel}
+                  </AppText>
+                )}
+              </View>
 
-        {/* Transaction Grouped List */}
-        {groupedTxs.length === 0 ? (
+              {/* Inflow & Outflow Stats KPIs */}
+              <View style={styles.kpiRow}>
+                <View style={styles.kpiCard}>
+                  <View style={styles.kpiIconWrapGreen}>
+                    <TrendingUp size={14} color={expenseColors.accentGreen} />
+                  </View>
+                  <View>
+                    <AppText style={styles.kpiLabel}>TOTAL INFLOW</AppText>
+                    <AppText style={styles.kpiValueGreen}>+{formatAmount(stats.inflowSum)}</AppText>
+                  </View>
+                </View>
+
+                <View style={styles.kpiDivider} />
+
+                <View style={styles.kpiCard}>
+                  <View style={styles.kpiIconWrapRed}>
+                    <TrendingDown size={14} color="#FF6B6B" />
+                  </View>
+                  <View>
+                    <AppText style={styles.kpiLabel}>TOTAL OUTFLOW</AppText>
+                    <AppText style={styles.kpiValueRed}>-{formatAmount(stats.outflowSum)}</AppText>
+                  </View>
+                </View>
+              </View>
+            </View>
+
+            {/* Filter Bar Pills */}
+            <View style={styles.filterSection}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterPillsRow}>
+                {[
+                  { id: 'all', label: `All (${accountTransactions.length})` },
+                  { id: 'expense', label: `Expenses (${stats.expenseCount})` },
+                  { id: 'income', label: `Income (${stats.incomeCount})` },
+                  { id: 'transfer', label: `Transfers (${stats.transferCount})` },
+                  { id: 'debt', label: `Debts (${stats.debtCount})` },
+                ].map((tab) => {
+                  const isActive = activeFilter === tab.id;
+                  return (
+                    <TouchableOpacity
+                      key={tab.id}
+                      style={[styles.filterPill, isActive && styles.filterPillActive]}
+                      onPress={() => {
+                        Haptics.selectionAsync().catch(() => {});
+                        setActiveFilter(tab.id as FilterType);
+                      }}
+                      activeOpacity={0.75}
+                    >
+                      <AppText style={[styles.filterPillText, isActive && styles.filterPillTextActive]}>
+                        {tab.label}
+                      </AppText>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          </View>
+        }
+        ListEmptyComponent={
           <View style={styles.emptyState}>
             <AppText style={styles.emptyStateTitle}>No Transactions</AppText>
             <AppText style={styles.emptyStateSub}>
@@ -463,118 +470,120 @@ export default function AccountDetailScreen() {
                 : `No ${activeFilter} transactions found for this account.`}
             </AppText>
           </View>
-        ) : (
-          <View style={styles.transactionsStack}>
-            {groupedTxs.map(([dateKey, txList]) => (
-              <View key={dateKey} style={styles.dateGroup}>
-                <AppText style={styles.dateHeader}>{formatDateHeader(dateKey)}</AppText>
+        }
+        renderItem={({ item: [dateKey, txList] }) => (
+          <View style={styles.dateGroup}>
+            <AppText style={styles.dateHeader}>{formatDateHeader(dateKey)}</AppText>
 
-                <View style={styles.dateCard}>
-                  {txList.map((tx, idx) => {
-                    const cat = getCategory(tx.categoryId);
-                    const isIncome = tx.type === 'income';
-                    const isTransfer = tx.type === 'transfer';
-                    const isDebt = tx.type === 'debt_lend' || tx.type === 'debt_borrow';
-                    const isFromAccount =
-                      tx.accountId === account?.id ||
-                      (tx.accountName && accNameLower && tx.accountName.trim().toLowerCase() === accNameLower);
+            <View style={styles.dateCard}>
+              {txList.map((tx, idx) => {
+                const cat = getCategory(tx.categoryId);
+                const isIncome = tx.type === 'income';
+                const isTransfer = tx.type === 'transfer';
+                const isDebt = tx.type === 'debt_lend' || tx.type === 'debt_borrow';
+                const isFromAccount =
+                  tx.accountId === account?.id ||
+                  (tx.accountName && accNameLower && tx.accountName.trim().toLowerCase() === accNameLower);
 
-                    let amountPrefix = '-';
-                    let amountColor = expenseColors.textPrimary;
+                let amountPrefix = '-';
+                let amountColor = expenseColors.textPrimary;
 
-                    if (isIncome) {
-                      amountPrefix = '+';
-                      amountColor = expenseColors.accentGreen;
-                    } else if (isTransfer) {
-                      amountPrefix = isFromAccount ? '-' : '+';
-                      amountColor = isFromAccount ? '#FF9D66' : expenseColors.accentGreen;
-                    } else if (isDebt) {
-                      amountPrefix = tx.type === 'debt_lend' ? '-' : '+';
-                      amountColor = tx.type === 'debt_lend' ? '#F48B8B' : expenseColors.accentGreen;
-                    }
+                if (isIncome) {
+                  amountPrefix = '+';
+                  amountColor = expenseColors.accentGreen;
+                } else if (isTransfer) {
+                  amountPrefix = isFromAccount ? '-' : '+';
+                  amountColor = isFromAccount ? '#FF9D66' : expenseColors.accentGreen;
+                } else if (isDebt) {
+                  amountPrefix = tx.type === 'debt_lend' ? '-' : '+';
+                  amountColor = tx.type === 'debt_lend' ? '#F48B8B' : expenseColors.accentGreen;
+                }
 
-                    const title = tx.note?.trim() || cat.name;
-                    let subtitle = cat.name;
+                const isAutoTrackedNote = Boolean(tx.note?.trim().startsWith('Auto-tracked'));
+                const merchantName = tx.merchant?.trim();
+                const cleanNote = !isAutoTrackedNote ? tx.note?.trim() : '';
+                const title = merchantName || cleanNote || (isTransfer ? 'Account Transfer' : cat.name);
+                let subtitle = cat.name;
 
-                    if (isTransfer) {
-                      subtitle = isFromAccount
-                        ? `Transfer ➔ ${tx.toAccountName || 'Account'}`
-                        : `Transfer from ${tx.accountName || 'Account'}`;
-                    } else if (isDebt) {
-                      subtitle = tx.type === 'debt_lend'
-                        ? `Lent to ${tx.borrowerOrLender || 'Friend'}`
-                        : `Borrowed from ${tx.borrowerOrLender || 'Friend'}`;
-                    } else if (tx.split) {
-                      subtitle = formatSplitSubtitle(tx.split.friendNames);
-                    }
+                if (isTransfer) {
+                  subtitle = isFromAccount
+                    ? `Transfer ➔ ${tx.toAccountName || 'Account'}`
+                    : `Transfer from ${tx.accountName || 'Account'}`;
+                } else if (isDebt) {
+                  subtitle = tx.type === 'debt_lend'
+                    ? `Lent to ${tx.borrowerOrLender || 'Friend'}`
+                    : `Borrowed from ${tx.borrowerOrLender || 'Friend'}`;
+                } else if (tx.split) {
+                  subtitle = formatSplitSubtitle(tx.split.friendNames);
+                } else if (merchantName && cleanNote) {
+                  subtitle = `${cat.name} · ${cleanNote}`;
+                }
 
-                    let txPressStartTime = 0;
+                let txPressStartTime = 0;
 
-                    return (
-                      <NativeLiquidMenu
-                        key={tx.id}
-                        title={title}
-                        actions={getTransactionActions(tx)}
-                        shouldOpenOnLongPress={true}
-                        onSelect={(actionId) => handleActionSelect(actionId, tx)}
-                      >
-                        <Pressable
-                          style={({ pressed }) => [
-                            styles.txRow,
-                            idx < txList.length - 1 && styles.txRowBorder,
-                            pressed && { opacity: 0.7 },
-                          ]}
-                          onPressIn={() => {
-                            txPressStartTime = Date.now();
-                          }}
-                          onPress={() => {
-                            if (Date.now() - txPressStartTime > 280) return;
-                            Haptics.selectionAsync().catch(() => {});
-                            router.push(`/transaction/${tx.id}`);
-                          }}
-                        >
-                          <View style={styles.txIconBox}>
-                            <CategoryIcon category={cat} size={18} />
-                          </View>
+                return (
+                  <NativeLiquidMenu
+                    key={tx.id}
+                    title={title}
+                    actions={getTransactionActions(tx)}
+                    shouldOpenOnLongPress={true}
+                    onSelect={(actionId) => handleActionSelect(actionId, tx)}
+                  >
+                    <Pressable
+                      style={({ pressed }) => [
+                        styles.txRow,
+                        idx < txList.length - 1 && styles.txRowBorder,
+                        pressed && { opacity: 0.7 },
+                      ]}
+                      onPressIn={() => {
+                        txPressStartTime = Date.now();
+                      }}
+                      onPress={() => {
+                        if (Date.now() - txPressStartTime > 280) return;
+                        Haptics.selectionAsync().catch(() => {});
+                        router.push(`/transaction/${tx.id}`);
+                      }}
+                    >
+                      <View style={styles.txIconBox}>
+                        <CategoryIcon category={cat} size={18} />
+                      </View>
 
-                          <View style={styles.txInfoCol}>
-                            <AppText style={styles.txTitle} numberOfLines={1}>
-                              {title}
-                            </AppText>
-                            <View style={styles.txSubRow}>
-                              <AppText style={styles.txSubtitle} numberOfLines={1}>
-                                {subtitle}
+                      <View style={styles.txInfoCol}>
+                        <AppText style={styles.txTitle} numberOfLines={1}>
+                          {title}
+                        </AppText>
+                        <View style={styles.txSubRow}>
+                          <AppText style={styles.txSubtitle} numberOfLines={1}>
+                            {subtitle}
+                          </AppText>
+                          {tx.tag && (
+                            <View style={styles.txTagBadge}>
+                              <AppText style={styles.txTagText} numberOfLines={1}>
+                                {tx.tag}
                               </AppText>
-                              {tx.tag && (
-                                <View style={styles.txTagBadge}>
-                                  <AppText style={styles.txTagText} numberOfLines={1}>
-                                    {tx.tag}
-                                  </AppText>
-                                </View>
-                              )}
                             </View>
-                          </View>
+                          )}
+                        </View>
+                      </View>
 
-                          <View style={styles.txAmountCol}>
-                            <AppText style={[styles.txAmountText, { color: amountColor }]} numberOfLines={1}>
-                              {amountPrefix}{formatAmount(tx.amount)}
-                            </AppText>
-                            {tx.split && (
-                              <AppText style={styles.txYourShareText} numberOfLines={1}>
-                                Share: {formatAmount(tx.split.yourShare)}
-                              </AppText>
-                            )}
-                          </View>
-                        </Pressable>
-                      </NativeLiquidMenu>
-                    );
-                  })}
-                </View>
-              </View>
-            ))}
+                      <View style={styles.txAmountCol}>
+                        <AppText style={[styles.txAmountText, { color: amountColor }]} numberOfLines={1}>
+                          {amountPrefix}{formatAmount(tx.amount)}
+                        </AppText>
+                        {tx.split && (
+                          <AppText style={styles.txYourShareText} numberOfLines={1}>
+                            Share: {formatAmount(tx.split.yourShare)}
+                          </AppText>
+                        )}
+                      </View>
+                    </Pressable>
+                  </NativeLiquidMenu>
+                );
+              })}
+            </View>
           </View>
         )}
-      </ScrollView>
+      />
 
       {/* Edit Account Modal */}
       {account && (
@@ -651,7 +660,11 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: 16,
+    gap: 16,
+  },
+  listHeaderStack: {
     gap: 18,
+    marginBottom: 2,
   },
   heroCard: {
     backgroundColor: '#1A1D23',

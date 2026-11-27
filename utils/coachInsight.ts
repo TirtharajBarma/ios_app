@@ -187,8 +187,24 @@ export function getUpcomingFixedCommitments(input: UpcomingFixedCommitmentsInput
   let catTotal = 0;
   const breakdown: Array<{ name: string; amount: number }> = [];
 
-  // Determine previous month key (e.g. "2026-09" from "2026-10")
-  const [curYear, curMonthNum] = input.selectedMonth.split('-').map(Number);
+  // Normalize selectedMonth to "YYYY-MM" even if caller passes a display string like "NOVEMBER 2026"
+  let curYear = now.getFullYear();
+  let curMonthNum = now.getMonth() + 1;
+  if (/^\d{4}-\d{2}$/.test(input.selectedMonth)) {
+    const [y, m] = input.selectedMonth.split('-').map(Number);
+    curYear = y;
+    curMonthNum = m;
+  } else {
+    const yrMatch = /\b(\d{4})\b/.exec(input.selectedMonth || '');
+    if (yrMatch) curYear = Number(yrMatch[1]);
+    const monthNames = [
+      'january', 'february', 'march', 'april', 'may', 'june',
+      'july', 'august', 'september', 'october', 'november', 'december',
+    ];
+    const mIdx = monthNames.findIndex((m) => (input.selectedMonth || '').toLowerCase().includes(m));
+    if (mIdx >= 0) curMonthNum = mIdx + 1;
+  }
+  const normalizedSelectedMonth = `${curYear}-${String(curMonthNum).padStart(2, '0')}`;
   const prevDate = new Date(curYear, (curMonthNum || 1) - 2, 1);
   const prevMonthKey = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`;
 
@@ -200,7 +216,7 @@ export function getUpcomingFixedCommitments(input: UpcomingFixedCommitmentsInput
     if (t.type !== 'expense' || t.isExcludedFromBudget || !t.categoryId) continue;
     const tMonth = (t.date || '').slice(0, 7);
     const amt = Number(t.amount) || 0;
-    if (tMonth === input.selectedMonth) {
+    if (tMonth === normalizedSelectedMonth) {
       spentThisMonthByCat[t.categoryId] = (spentThisMonthByCat[t.categoryId] || 0) + amt;
     } else if (tMonth === prevMonthKey) {
       spentPrevMonthByCat[t.categoryId] = (spentPrevMonthByCat[t.categoryId] || 0) + amt;
@@ -373,7 +389,7 @@ export function getAllCoachInsights(i: CoachInput): CoachInsight[] {
             type: 'over',
             title: buffer > 0 ? `${i.format(deficit)} over buffer limit` : `${i.format(over)} over this month's budget`,
             sub: buffer > 0
-              ? 'Spending is now eating into your locked savings goals.'
+              ? `${i.format(over)} over budget minus ${i.format(buffer)} buffer — now dipping into locked savings.`
               : daysRemaining > 1
               ? `${daysRemaining - 1} day${daysRemaining === 2 ? '' : 's'} left in the month. A low-spend day helps.`
               : 'The month ends today.',

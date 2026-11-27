@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { View, StyleSheet, TouchableOpacity, Animated } from 'react-native';
-import { ChevronRight } from 'lucide-react-native';
+import { ChevronRight, PiggyBank } from 'lucide-react-native';
 import { AppText } from '@/components/ui';
 import { useExpenseStore, monthKeyToYearMonth } from '@/store/useExpenseStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -9,9 +9,11 @@ import { expenseColors } from '@/constants/expenseColors';
 import { getCreditCardDueStatus } from '@/utils/creditCard';
 import * as Haptics from 'expo-haptics';
 import { AccountIcon } from './AccountIcon';
+import { formatCompactCurrency } from './MoneyFlowCard';
 
 interface AccountsSectionProps {
   onAccountPress?: (account: ExpenseAccount) => void;
+  onGoalsPress?: () => void;
 }
 
 function SpringAccountCard({
@@ -40,8 +42,8 @@ function SpringAccountCard({
     Animated.spring(scaleAnim, {
       toValue: 1,
       useNativeDriver: true,
-      speed: 20,
-      bounciness: 6,
+      speed: 25,
+      bounciness: 0,
     }).start();
   };
 
@@ -163,15 +165,19 @@ function SpringAccountCard({
   );
 }
 
-export const AccountsSection: React.FC<AccountsSectionProps> = ({ onAccountPress }) => {
-  const { accounts, currencySymbol, formatAmount, selectedMonth } = useExpenseStore(
+export const AccountsSection: React.FC<AccountsSectionProps> = ({ onAccountPress, onGoalsPress }) => {
+  const { accounts, savingsVaults, currencySymbol, formatAmount, selectedMonth } = useExpenseStore(
     useShallow((s) => ({
       accounts: s.accounts,
+      savingsVaults: s.savingsVaults,
       currencySymbol: s.currencySymbol,
       formatAmount: s.formatAmount,
       selectedMonth: s.selectedMonth,
     }))
   );
+
+  const sym = currencySymbol || '₹';
+  const totalSavedInGoals = (savingsVaults || []).reduce((sum, v) => sum + (v.currentAmount || 0), 0);
 
   const now = new Date();
   const { year: selYear, month: selMonth } = monthKeyToYearMonth(selectedMonth);
@@ -181,8 +187,29 @@ export const AccountsSection: React.FC<AccountsSectionProps> = ({ onAccountPress
 
   return (
     <View style={styles.container}>
-      {/* Section Header */}
-      <AppText style={styles.sectionTitle}>ACCOUNTS</AppText>
+      {/* Section Header with inline Goals Shortcut */}
+      <View style={styles.sectionHeaderRow}>
+        <AppText style={styles.sectionTitle}>ACCOUNTS</AppText>
+        {onGoalsPress && (
+          <TouchableOpacity
+            style={styles.goalsHeaderPill}
+            activeOpacity={0.75}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+              onGoalsPress();
+            }}
+          >
+            <PiggyBank size={13} color={expenseColors.accentGreen} strokeWidth={1.75} />
+            <AppText style={styles.goalsHeaderText}>
+              {(savingsVaults || []).length > 0
+                ? `Goals · ${formatCompactCurrency(totalSavedInGoals, sym)}`
+                : 'Goals · Create'}
+            </AppText>
+            <ChevronRight size={12} color="#8E919D" />
+          </TouchableOpacity>
+        )}
+      </View>
 
       {/* Account Cards */}
       <View style={styles.cardsStack}>
@@ -205,13 +232,35 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     marginBottom: 24,
   },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
   sectionTitle: {
     color: expenseColors.textPrimary,
     fontSize: 13,
     lineHeight: 17,
     fontWeight: '800',
     letterSpacing: 1.5,
-    marginBottom: 12,
+  },
+  goalsHeaderPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#171920',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  goalsHeaderText: {
+    color: '#EDEDED',
+    fontSize: 12,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   cardsStack: {
     gap: 8,

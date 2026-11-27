@@ -2,8 +2,8 @@
  * Application Version and Release Configuration
  * Auto-synced with EAS Updates & Local Builds
  */
-export const CURRENT_RELEASE_VERSION = "v1.3.22";
-export const RELEASE_DESCRIPTION = "Add Cigarettes, Drinks, Nightlife & lifestyle icons to Category & Icon Picker";
+export const CURRENT_RELEASE_VERSION = "v1.3.27";
+export const RELEASE_DESCRIPTION = "Polish Home Balance/Budget/Goals UI, inline Goals header pill,  \n    and native Goal drill-in views";
 export const APP_BINARY_VERSION = "v1.0.0 (Build 1)";
 export const ADMIN_NAME = "Tirtharaj";
 export const AUTHOR_CREDIT = "Built with ❤️ by Tirtharaj";
@@ -18,6 +18,57 @@ export interface ReleaseHistoryItem {
 }
 
 export const INITIAL_RELEASE_HISTORY: ReleaseHistoryItem[] = [
+  {
+    version: "v1.3.27",
+    date: "Nov 27, 2026",
+    title: "Polish Home Balance/Budget/Goals UI, inline Goals header pill,  \n    and native Goal drill-in views",
+    notes: [
+          "Polish Home Balance/Budget/Goals UI, inline Goals header pill,",
+          "and native Goal drill-in views"
+    ],
+    type: "ota",
+    isNativeBuild: false,
+  },
+  {
+    version: "v1.3.26",
+    date: "Nov 27, 2026",
+    title: "Optimize Ledger performance, refine Goal Deposit & Month-End Buffer math, and polish Ledger & Add Transaction UI",
+    notes: [
+          "Optimize Ledger performance, refine Goal Deposit & Month-End Buffer math, and polish Ledger & Add Transaction UI"
+    ],
+    type: "ota",
+    isNativeBuild: false,
+  },
+  {
+    version: "v1.3.25",
+    date: "Nov 27, 2026",
+    title: "Fix account screen merchant names, virtualize account history, window Ledger months, and fix YYYY-MM budget commitment lookup",
+    notes: [
+          "Fix account screen merchant names, virtualize account history, window Ledger months, and fix YYYY-MM budget commitment lookup"
+    ],
+    type: "ota",
+    isNativeBuild: false,
+  },
+  {
+    version: "v1.3.24",
+    date: "Nov 27, 2026",
+    title: "Sort Review Transactions latest-first by date and timestamp",
+    notes: [
+          "Sort Review Transactions latest-first by date and timestamp"
+    ],
+    type: "ota",
+    isNativeBuild: false,
+  },
+  {
+    version: "v1.3.23",
+    date: "Nov 27, 2026",
+    title: "Fix Gmail dismiss persistence, Google OAuth token refresh, email parsing & categories, and inline merchant editing",
+    notes: [
+          "Fix Gmail dismiss persistence, Google OAuth token refresh, email parsing & categories, and inline merchant editing"
+    ],
+    type: "ota",
+    isNativeBuild: false,
+  },
   {
     version: "v1.3.22",
     date: "Nov 15, 2026",

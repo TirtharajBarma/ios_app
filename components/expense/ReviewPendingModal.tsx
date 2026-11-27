@@ -7,6 +7,8 @@ import {
   ScrollView,
   Platform,
   Alert,
+  TextInput,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -30,7 +32,8 @@ import { colors, spacing, radius } from '@/constants';
 import { expenseColors } from '@/constants/expenseColors';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { useExpenseStore } from '@/store/useExpenseStore';
-import { PendingTransaction } from '@/types/expense';
+import { PendingTransaction, ExpenseTransaction } from '@/types/expense';
+import { comparePendingTransactionsDesc } from '@/utils/financialParser';
 import {
   autoApproveTransaction,
   resolvePendingAccount,
@@ -58,12 +61,15 @@ export const ReviewPendingModal: React.FC<ReviewPendingModalProps> = ({
   onClose,
 }) => {
   const insets = useSafeAreaInsets();
-  const { pendingTransactions, dismissPendingTransaction } = useSettingsStore();
+  const { pendingTransactions, dismissPendingTransaction, updatePendingTransaction } = useSettingsStore();
   const { accounts, categories, transactions, currencySymbol } = useExpenseStore();
 
   const [activeTab, setActiveTab] = useState<'new' | 'matched'>('new');
   const [selectedAccounts, setSelectedAccounts] = useState<Record<string, string>>({});
   const [selectedCategories, setSelectedCategories] = useState<Record<string, string>>({});
+  const [editingMerchantId, setEditingMerchantId] = useState<string | null>(null);
+  const [merchantDrafts, setMerchantDrafts] = useState<Record<string, string>>({});
+  const merchantBeforeEditRef = useRef<string>('');
 
   // Partition pending transactions into unlogged (new) and already logged (matched)
   // using 1-to-1 matching so each manual ledger entry matches at most 1 pending item
@@ -73,7 +79,8 @@ export const ReviewPendingModal: React.FC<ReviewPendingModalProps> = ({
     const map: Record<string, ExpenseTransaction> = {};
     const claimedTxIds = new Set<string>();
 
-    for (const pending of pendingTransactions) {
+    const sortedPending = [...pendingTransactions].sort(comparePendingTransactionsDesc);
+    for (const pending of sortedPending) {
       const match = findMatchingExistingTransaction(pending, transactions, claimedTxIds);
       if (match) {
         claimedTxIds.add(match.id);
@@ -101,15 +108,47 @@ export const ReviewPendingModal: React.FC<ReviewPendingModalProps> = ({
   // Guards against double-taps adding the same transaction twice while an approval is in flight.
   const inFlight = useRef(new Set<string>());
 
+  const handleStartEditMerchant = (tx: PendingTransaction) => {
+    Haptics.selectionAsync();
+    const currentName = (merchantDrafts[tx.id] ?? tx.merchant ?? '').trim();
+    merchantBeforeEditRef.current = currentName;
+    setMerchantDrafts((prev) => ({
+      ...prev,
+      [tx.id]: currentName,
+    }));
+    setEditingMerchantId(tx.id);
+  };
+
+  const handleSaveMerchant = async (tx: PendingTransaction) => {
+    if (editingMerchantId !== tx.id) return;
+    setEditingMerchantId(null);
+    const trimmed = (merchantDrafts[tx.id] ?? '').trim();
+    if (!trimmed) {
+      const fallback = merchantBeforeEditRef.current;
+      setMerchantDrafts((prev) => ({ ...prev, [tx.id]: fallback }));
+      return;
+    }
+    setMerchantDrafts((prev) => ({ ...prev, [tx.id]: trimmed }));
+    if (trimmed !== (tx.merchant || '')) {
+      await updatePendingTransaction(tx.id, { merchant: trimmed });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    }
+  };
+
   const handleApprove = async (tx: PendingTransaction) => {
     if (inFlight.current.has(tx.id)) return;
+    if (editingMerchantId === tx.id) setEditingMerchantId(null);
     inFlight.current.add(tx.id);
     try {
+      const effectiveMerchant = (merchantDrafts[tx.id] ?? tx.merchant ?? '').trim() || tx.merchant;
+      const effectiveTx =
+        effectiveMerchant !== tx.merchant ? { ...tx, merchant: effectiveMerchant } : tx;
       const targetAccountId = selectedAccounts[tx.id] || tx.suggestedAccountId;
       const targetCategoryId = selectedCategories[tx.id] || tx.suggestedCategoryId;
-      await autoApproveTransaction(tx, targetAccountId, {
+      await autoApproveTransaction(effectiveTx, targetAccountId, {
         manual: true,
         overrideCategoryId: targetCategoryId,
+        overrideMerchant: effectiveMerchant,
       });
       // Only remove it from the review list once it is safely in the ledger.
       await dismissPendingTransaction(tx.id);
@@ -122,6 +161,7 @@ export const ReviewPendingModal: React.FC<ReviewPendingModalProps> = ({
   };
 
   const handleDismiss = async (txId: string) => {
+    if (editingMerchantId === txId) setEditingMerchantId(null);
     Haptics.selectionAsync();
     await dismissPendingTransaction(txId);
   };
@@ -131,11 +171,15 @@ export const ReviewPendingModal: React.FC<ReviewPendingModalProps> = ({
       if (inFlight.current.has(tx.id)) continue;
       inFlight.current.add(tx.id);
       try {
+        const effectiveMerchant = (merchantDrafts[tx.id] ?? tx.merchant ?? '').trim() || tx.merchant;
+        const effectiveTx =
+          effectiveMerchant !== tx.merchant ? { ...tx, merchant: effectiveMerchant } : tx;
         const targetAccountId = selectedAccounts[tx.id] || tx.suggestedAccountId;
         const targetCategoryId = selectedCategories[tx.id] || tx.suggestedCategoryId;
-        await autoApproveTransaction(tx, targetAccountId, {
+        await autoApproveTransaction(effectiveTx, targetAccountId, {
           manual: true,
           overrideCategoryId: targetCategoryId,
+          overrideMerchant: effectiveMerchant,
         });
         await dismissPendingTransaction(tx.id);
       } catch {
@@ -170,7 +214,10 @@ export const ReviewPendingModal: React.FC<ReviewPendingModalProps> = ({
       presentationStyle="pageSheet"
       onRequestClose={onClose}
     >
-      <View style={[styles.container, { paddingTop: Platform.OS === 'android' ? insets.top : spacing[16] }]}>
+      <KeyboardAvoidingView
+        style={[styles.container, { paddingTop: Platform.OS === 'android' ? insets.top : spacing[16] }]}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
         {/* Header */}
         <View style={styles.header}>
           <View style={styles.headerLeft}>
@@ -323,20 +370,27 @@ export const ReviewPendingModal: React.FC<ReviewPendingModalProps> = ({
               { paddingBottom: insets.bottom + 90 },
             ]}
             showsVerticalScrollIndicator={false}
+            keyboardDismissMode="on-drag"
+            keyboardShouldPersistTaps="handled"
           >
             {displayedItems.map((tx) => {
               const isExpense = tx.type === 'expense';
+              const liveMerchant = merchantDrafts[tx.id] ?? tx.merchant ?? '';
+              const effectiveTx =
+                liveMerchant && liveMerchant !== tx.merchant
+                  ? { ...tx, merchant: liveMerchant }
+                  : tx;
               const matchedAccount = resolvePendingAccount(
-                tx,
+                effectiveTx,
                 selectedAccounts[tx.id] || tx.suggestedAccountId,
                 accounts
               );
               const matchedCategory = resolvePendingCategory(
-                tx,
+                effectiveTx,
                 categories,
                 selectedCategories[tx.id] || tx.suggestedCategoryId
               );
-              const potentialMatch = matchMap[tx.id] || findMatchingExistingTransaction(tx, transactions);
+              const potentialMatch = matchMap[tx.id] || findMatchingExistingTransaction(effectiveTx, transactions);
 
               const accountMenuActions: MenuAction[] = accounts.map((a) => ({
                 id: a.id,
@@ -371,10 +425,35 @@ export const ReviewPendingModal: React.FC<ReviewPendingModalProps> = ({
                   </View>
 
                   <View style={styles.cardMain}>
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <AppText variant="body" weight="700" color={colors.white} numberOfLines={1}>
-                        {tx.merchant || 'Unknown Merchant'}
-                      </AppText>
+                    <View style={{ flex: 1, gap: 2, marginRight: spacing[12] }}>
+                      {editingMerchantId === tx.id ? (
+                        <TextInput
+                          style={styles.merchantInlineInput}
+                          value={merchantDrafts[tx.id] ?? tx.merchant ?? ''}
+                          onChangeText={(text) =>
+                            setMerchantDrafts((prev) => ({ ...prev, [tx.id]: text }))
+                          }
+                          autoFocus
+                          selectTextOnFocus
+                          onBlur={() => handleSaveMerchant(tx)}
+                          onSubmitEditing={() => handleSaveMerchant(tx)}
+                          returnKeyType="done"
+                          placeholder="Merchant name"
+                          placeholderTextColor="rgba(255, 255, 255, 0.35)"
+                          selectionColor={expenseColors.accentPeach}
+                          autoCapitalize="words"
+                        />
+                      ) : (
+                        <TouchableOpacity
+                          activeOpacity={0.7}
+                          onPress={() => handleStartEditMerchant(tx)}
+                          hitSlop={{ top: 6, bottom: 6, left: 4, right: 8 }}
+                        >
+                          <AppText variant="body" weight="700" color={colors.white} numberOfLines={1}>
+                            {liveMerchant.trim() || 'Unknown Merchant'}
+                          </AppText>
+                        </TouchableOpacity>
+                      )}
                       {tx.accountHint ? (
                         <AppText variant="caption1" color={colors.textMuted}>
                           {tx.accountHint}
@@ -518,7 +597,7 @@ export const ReviewPendingModal: React.FC<ReviewPendingModalProps> = ({
             )}
           </View>
         ) : null}
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };
@@ -641,6 +720,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  merchantInlineInput: {
+    color: colors.white,
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '700',
+    letterSpacing: -0.41,
+    padding: 0,
+    margin: 0,
+    minWidth: 100,
   },
   duplicateWarningBox: {
     flexDirection: 'row',

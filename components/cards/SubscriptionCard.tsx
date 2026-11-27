@@ -1,12 +1,12 @@
 import React, { memo, useCallback } from "react";
 import { View, StyleSheet, Alert, type StyleProp, type ViewStyle, TouchableOpacity } from "react-native";
-import Animated, { FadeInUp } from "react-native-reanimated";
-import { Swipeable } from "react-native-gesture-handler";
+import Animated, { LinearTransition } from "react-native-reanimated";
+import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeable";
 import { ChevronRight, Trash2, Repeat } from "lucide-react-native";
 import { format, parseISO, differenceInCalendarDays, isSameDay, startOfDay } from "date-fns";
 import * as Haptics from "expo-haptics";
 import { Card, AppText, SubscriptionLogo } from "@/components/ui";
-import { colors, spacing, radius, hexToRGBA, getCurrencySymbol } from "@/constants";
+import { colors, spacing, radius, hexToRGBA } from "@/constants";
 import { getSubscriptionActivePrice, formatBillingCycleLabel } from "@/utils/date";
 import { formatConvertedCurrency } from "@/utils/currency";
 import { useSettingsStore } from "@/store/useSettingsStore";
@@ -43,16 +43,6 @@ function getRenewalStatus(dateStr: string) {
     return { text: "-", color: colors.textMuted };
   }
 }
-
-const CYCLE_LABELS: Record<string, string> = {
-  weekly: "weekly",
-  "bi-weekly": "bi-weekly",
-  monthly: "monthly",
-  quarterly: "quarterly",
-  "semi-yearly": "semi-yearly",
-  yearly: "yearly",
-  custom: "custom",
-};
 
 function SubscriptionCard({
   subscription,
@@ -221,21 +211,21 @@ function SubscriptionCard({
   );
 
   const wrapped = onDelete ? (
-    <Swipeable
+    <ReanimatedSwipeable
       renderRightActions={renderRightActions}
       overshootRight={false}
       friction={1.5}
       rightThreshold={40}
     >
       {cardContent}
-    </Swipeable>
+    </ReanimatedSwipeable>
   ) : (
     cardContent
   );
 
   return (
     <Animated.View
-      entering={FadeInUp.delay(index * 40).springify().mass(0.6).damping(18).stiffness(120)}
+      layout={LinearTransition.springify().damping(28).stiffness(280)}
       style={style}
     >
       {wrapped}

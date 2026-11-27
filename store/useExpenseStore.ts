@@ -198,7 +198,7 @@ interface ExpenseState {
 
   // Derived Calculations
   refreshCardCycles: () => void;
-  getHistoricalAccountBreakdown: (monthKey?: string) => { bankCash: number; cardDues: number };
+  getHistoricalAccountBreakdown: (monthKey?: string) => { bankCash: number; cardDues: number; futureAllocatedHold: number };
   getTotalBalance: (monthKey?: string) => number;
   getTotalIncome: (monthKey?: string) => number;
   getOtherIncome: (monthKey?: string) => number;
@@ -561,6 +561,7 @@ export const useExpenseStore = create<ExpenseState>()(
         ...v,
         targetAmount: convertVal(v.targetAmount),
         currentAmount: convertVal(v.currentAmount),
+        monthlyTarget: v.monthlyTarget ? convertVal(v.monthlyTarget) : undefined,
       }));
 
       // 5. Convert Quick Presets
@@ -1304,6 +1305,7 @@ export const useExpenseStore = create<ExpenseState>()(
       id,
       updates: Object.keys(updates),
       targetAmount: updates.targetAmount,
+      monthlyTarget: updates.monthlyTarget,
       name: updates.name,
     });
   },
@@ -1657,6 +1659,24 @@ export const useExpenseStore = create<ExpenseState>()(
     const target = targetKey ? monthKeyToYearMonth(targetKey) : null;
     const isLive = !target || target.year * 12 + target.month >= now.getFullYear() * 12 + now.getMonth();
 
+    const computeFutureAllocatedHold = () => {
+      if (!target) return 0;
+      const targetYm = target.year * 12 + target.month;
+      const endOfTarget = new Date(target.year, target.month + 1, 0, 23, 59, 59, 999).getTime();
+      let futureIncome = 0;
+      let futureVaultDeposits = 0;
+      for (const t of transactions) {
+        if (!t.allocatedMonth) continue;
+        const alloc = monthKeyToYearMonth(t.allocatedMonth);
+        const allocYm = alloc.year * 12 + alloc.month;
+        if (allocYm <= targetYm) continue;
+        if (parseTxDate(t.date).getTime() > endOfTarget) continue;
+        if (t.type === 'income') futureIncome += t.amount;
+        else if (t.type === 'vault_deposit') futureVaultDeposits += t.amount;
+      }
+      return roundMoney(futureIncome - futureVaultDeposits);
+    };
+
     if (isLive) {
       const bankCash = accounts
         .filter((a) => !a.isArchived)
@@ -1667,7 +1687,11 @@ export const useExpenseStore = create<ExpenseState>()(
       const cardDues = accounts
         .filter((a) => a.type === 'credit' && !a.isArchived)
         .reduce((sum, a) => sum + Math.max(0, a.dueAmount || 0), 0);
-      return { bankCash: roundMoney(bankCash), cardDues: roundMoney(cardDues) };
+      return {
+        bankCash: roundMoney(bankCash),
+        cardDues: roundMoney(cardDues),
+        futureAllocatedHold: computeFutureAllocatedHold(),
+      };
     }
 
     // Historical past month
@@ -1734,7 +1758,11 @@ export const useExpenseStore = create<ExpenseState>()(
       }
     }
 
-    return { bankCash: roundMoney(bankCash), cardDues: roundMoney(cardDues) };
+    return {
+      bankCash: roundMoney(bankCash),
+      cardDues: roundMoney(cardDues),
+      futureAllocatedHold: computeFutureAllocatedHold(),
+    };
   },
 
   getTotalBalance: (monthKey) => {

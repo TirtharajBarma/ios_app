@@ -52,6 +52,7 @@ export const MoneyFlowCard: React.FC = () => {
   categories,
   accounts,
   currencyCode,
+  savingsVaults,
   getTotalIncome,
   getOtherIncome,
   getTotalSpent,
@@ -61,6 +62,7 @@ export const MoneyFlowCard: React.FC = () => {
   useShallow((s) => ({
     currencySymbol: s.currencySymbol,
     currencyCode: s.currencyCode,
+    savingsVaults: s.savingsVaults,
     transactions: s.transactions,
     selectedMonth: s.selectedMonth,
     monthlyBudget: s.monthlyBudget,
@@ -88,7 +90,7 @@ export const MoneyFlowCard: React.FC = () => {
   const totalSpent = useMemo(() => getTotalSpent(selectedMonth), [getTotalSpent, selectedMonth, transactions]);
   const bufferAnalysis = useMemo(
     () => getBudgetBufferAnalysis(selectedMonth),
-    [getBudgetBufferAnalysis, selectedMonth, transactions, accounts, categoryBudgets, monthlyBudget]
+    [getBudgetBufferAnalysis, selectedMonth, transactions, accounts, categoryBudgets, monthlyBudget, savingsVaults]
   );
 
   const priorMonthUnallocatedSalary = useMemo(() => {
@@ -175,6 +177,7 @@ export const MoneyFlowCard: React.FC = () => {
   const isCurMonth = year === now.getFullYear() && month === now.getMonth();
   const currentDay = isCurMonth ? now.getDate() : daysInSelectedMonth;
   const daysRemaining = isCurMonth ? Math.max(1, daysInSelectedMonth - currentDay + 1) : 0;
+  const selectedMonthIso = `${year}-${String(month + 1).padStart(2, '0')}`;
   const upcomingFixed = isCurMonth
     ? getUpcomingFixedCommitments({
         subscriptions,
@@ -183,7 +186,7 @@ export const MoneyFlowCard: React.FC = () => {
         transactions,
         accounts,
         now,
-        selectedMonth,
+        selectedMonth: selectedMonthIso,
         currencyCode: currencyCode || 'INR',
       }).total
     : 0;

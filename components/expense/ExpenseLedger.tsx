@@ -7,40 +7,29 @@ import {
   TouchableOpacity,
   Pressable,
   TextInput,
-  Modal,
   Platform,
-  Animated,
-  LayoutAnimation,
-  UIManager,
   Keyboard,
-  TouchableWithoutFeedback,
   Alert,
 } from 'react-native';
-
-if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
 import { useRouter, useFocusEffect, useScrollToTop } from 'expo-router';
 import { handleTabFocus } from '@/services/navigation/tabTracker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowRightLeft,
-  Users,
   Tag,
   Trash2,
-  Sparkles,
   HandCoins,
   Search,
   X,
-  Mic,
   Check,
   ChevronRight,
   ChevronDown,
-  Building2,
-  Folder,
-  Target,
   Smartphone,
   Shield,
+  Target,
+  Folder,
+  AlertCircle,
+  BarChart2,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import * as Clipboard from 'expo-clipboard';
@@ -51,14 +40,13 @@ import { useSettingsStore } from '@/store/useSettingsStore';
 import { ReviewPendingModal } from './ReviewPendingModal';
 import { useShallow } from 'zustand/react/shallow';
 import { expenseColors } from '@/constants/expenseColors';
-import { ExpenseTransaction, ExpenseCategory } from '@/types/expense';
+import { ExpenseTransaction, ExpenseCategory, SavingsVault, EventFolder } from '@/types/expense';
 import { formatMoney } from '@/utils/currency';
 import { parseTxDate } from '@/utils/localDate';
 import { CategoryIcon } from './CategoryIcon';
-import { AccountIcon } from './AccountIcon';
-import { AddTransactionModal, INCOME_CATEGORIES } from './AddTransactionModal';
+import { AddTransactionModal } from './AddTransactionModal';
 import { SplitDetailsModal } from './SplitDetailsModal';
-import { getDeviceAiEngineInfo } from '@/services/onDeviceAi';
+import { executeSmartQuery } from '@/services/onDeviceAi';
 
 export interface LedgerGroupItem {
   type: 'single' | 'folder';
@@ -88,12 +76,10 @@ export interface LedgerDateGroup {
 }
 
 const ROTATING_SEARCH_PLACEHOLDERS = [
-  '"How much did I spend at Amazon in Decemb..."',
-  '"Uber trips last weekend"',
-  '"Food & dining expenses > ₹500"',
-  '"Total spent on Cigarettes this month"',
-  '"Transactions paid from Slice"',
-  '"Coffee & cafe orders in September"',
+  'Search merchant, category, or friend',
+  'Try "Uber trips last weekend"',
+  'Try "Food over ₹500"',
+  'Try "Paid from Slice"',
 ];
 
 // Module-level cache to avoid repeated expensive Intl / toLocaleDateString passes
@@ -109,12 +95,10 @@ function formatCachedMonthHeading(monthKey: string): string {
       ? new Date(parts[0], parts[1] - 1, 1)
       : new Date();
 
-  const heading = dateObj
-    .toLocaleDateString('en-US', {
-      month: 'long',
-      year: 'numeric',
-    })
-    .toUpperCase();
+  const heading = dateObj.toLocaleDateString('en-US', {
+    month: 'long',
+    year: 'numeric',
+  }).toUpperCase();
   MONTH_HEADING_CACHE.set(monthKey, heading);
   return heading;
 }
@@ -128,37 +112,758 @@ function formatCachedDateHeading(dateKey: string, rawDate: string): string {
       ? new Date(parts[0], parts[1] - 1, parts[2])
       : new Date(rawDate);
 
-  const heading = dateObj
-    .toLocaleDateString('en-US', {
-      month: 'long',
-      day: 'numeric',
-      year: 'numeric',
-    })
-    .toUpperCase();
+  const heading = dateObj.toLocaleDateString('en-US', {
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  }).toUpperCase();
   DATE_HEADING_CACHE.set(dateKey, heading);
   return heading;
 }
 
-// Apple HIG Native Smooth Spring Physics for Search Transitions
-const triggerSpringAnimation = () => {
-  LayoutAnimation.configureNext({
-    duration: 260,
-    create: {
-      type: LayoutAnimation.Types.spring,
-      property: LayoutAnimation.Properties.opacity,
-      springDamping: 0.82,
-    },
-    update: {
-      type: LayoutAnimation.Types.spring,
-      springDamping: 0.82,
-    },
-    delete: {
-      type: LayoutAnimation.Types.spring,
-      property: LayoutAnimation.Properties.opacity,
-      springDamping: 0.82,
-    },
-  });
+// Helper to strip "(renewal)" / "(renew)" suffix once
+function stripRenewal(val: string | null | undefined): string {
+  if (!val) return '';
+  return val.replace(/\s*\((?:renewal|renew)\)$/i, '').trim();
+}
+
+function cleanCtx(val: string | null | undefined): string | null {
+  if (!val) return null;
+  const cleaned = stripRenewal(val);
+  return cleaned || null;
+}
+
+const FALLBACK_GENERAL_CAT: ExpenseCategory = {
+  id: 'cat_misc',
+  name: 'General',
+  emoji: '⋯',
+  color: '#8E95A5',
+  iconName: 'MoreHorizontal',
 };
+
+const FALLBACK_SALARY_CAT: ExpenseCategory = {
+  id: 'cat_salary',
+  name: 'Salary / Income',
+  emoji: '💼',
+  color: '#8CD9C8',
+  iconName: 'Briefcase',
+};
+
+const EMPTY_STRING_ARRAY: string[] = [];
+
+// Isolated memoized search card so the 4s placeholder timer never re-renders the FlatList
+interface RotatingSearchBoxProps {
+  value: string;
+  isFocused: boolean;
+  inputRef: React.RefObject<any>;
+  onChangeText: (text: string) => void;
+  onClear: () => void;
+  onFocus: () => void;
+  onBlur: () => void;
+  onSubmit: () => void;
+  onDone: () => void;
+}
+
+const RotatingSearchBox = React.memo<RotatingSearchBoxProps>(({
+  value,
+  isFocused,
+  inputRef,
+  onChangeText,
+  onClear,
+  onFocus,
+  onBlur,
+  onSubmit,
+  onDone,
+}) => {
+  const [placeholderIndex, setPlaceholderIndex] = useState(0);
+
+  useEffect(() => {
+    if (isFocused || value.length > 0) return;
+    const timer = setInterval(() => {
+      setPlaceholderIndex((prev) => (prev + 1) % ROTATING_SEARCH_PLACEHOLDERS.length);
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [isFocused, value.length]);
+
+  return (
+    <View style={styles.smartSearchCard}>
+      <View style={[styles.inputContainer, isFocused && styles.inputContainerFocused]}>
+        <Search size={15} color={isFocused ? expenseColors.accentPeach : '#7C8091'} style={{ marginRight: 8 }} />
+        <TextInput
+          ref={inputRef}
+          style={styles.searchInput}
+          placeholder={ROTATING_SEARCH_PLACEHOLDERS[placeholderIndex]}
+          placeholderTextColor="#656978"
+          value={value}
+          onFocus={onFocus}
+          onBlur={onBlur}
+          onChangeText={onChangeText}
+          autoCorrect={false}
+          returnKeyType="done"
+          blurOnSubmit={true}
+          onSubmitEditing={onSubmit}
+        />
+        {value.length > 0 && (
+          <TouchableOpacity
+            onPress={onClear}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            style={styles.clearBtn}
+            activeOpacity={0.65}
+          >
+            <X size={15} color={expenseColors.textSubtle} />
+          </TouchableOpacity>
+        )}
+        {isFocused && (
+          <TouchableOpacity
+            onPress={onDone}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            style={styles.doneDismissBtn}
+            activeOpacity={0.7}
+          >
+            <AppText style={styles.doneDismissText}>Done</AppText>
+          </TouchableOpacity>
+        )}
+      </View>
+    </View>
+  );
+});
+RotatingSearchBox.displayName = 'RotatingSearchBox';
+
+interface LedgerTransactionRowProps {
+  tx: ExpenseTransaction;
+  cat: ExpenseCategory;
+  fromAccountLabel: string;
+  toAccountLabel: string;
+  vaultObj: SavingsVault | null;
+  isLast: boolean;
+  isSelectMode: boolean;
+  isSelected: boolean;
+  isOutlier: boolean;
+  sym: string;
+  formatAmount: (amount: number) => string;
+  onOpenDetails: (txId: string) => void;
+  onToggleSelect: (txId: string) => void;
+  onEdit: (tx: ExpenseTransaction) => void;
+  onEnterSelectWithTx: (txId: string) => void;
+  onDelete: (txId: string) => void;
+}
+
+const LedgerTransactionRow = React.memo<LedgerTransactionRowProps>(({
+  tx,
+  cat,
+  fromAccountLabel,
+  toAccountLabel,
+  vaultObj,
+  isLast,
+  isSelectMode,
+  isSelected,
+  isOutlier,
+  sym,
+  formatAmount,
+  onOpenDetails,
+  onToggleSelect,
+  onEdit,
+  onEnterSelectWithTx,
+  onDelete,
+}) => {
+  const touchStartTimeRef = useRef(0);
+
+  const isTransfer = tx.type === 'transfer';
+  const isGoal = tx.type === 'vault_deposit' || tx.type === 'vault_withdraw' || tx.categoryId === 'cat_goal' || cat.id === 'cat_goal';
+  const isDebtLend = tx.type === 'debt_lend';
+  const isDebtBorrow = tx.type === 'debt_borrow';
+  const isDebt = isDebtLend || isDebtBorrow;
+  const isExpense = tx.type === 'expense' || !!tx.split || isDebtLend;
+  const isIncome = tx.type === 'income' || isDebtBorrow;
+
+  const isSettled = isDebt ? tx.isSettled : tx.split?.settled;
+
+  const formattedVal = formatAmount(tx.amount);
+  let amountDisplay = formattedVal;
+  if (isDebtLend) {
+    amountDisplay = isSettled ? `✓ ${formattedVal}` : `-${formattedVal}`;
+  } else if (isDebtBorrow) {
+    amountDisplay = isSettled ? `✓ ${formattedVal}` : `+${formattedVal}`;
+  } else if (tx.type === 'vault_deposit' || tx.categoryId === 'cat_goal') {
+    amountDisplay = formattedVal;
+  } else if (tx.type === 'vault_withdraw') {
+    amountDisplay = `+${formattedVal}`;
+  } else if (isExpense) {
+    amountDisplay = `-${formattedVal}`;
+  } else if (isIncome) {
+    amountDisplay = `+${formattedVal}`;
+  } else if (isTransfer) {
+    amountDisplay = `⇄ ${formattedVal}`;
+  }
+
+  const isSplit = Boolean(tx.split);
+  const splitIsAllSettled = useMemo(() => {
+    if (!tx.split) return false;
+    if (tx.split.settled) return true;
+    const splitTotalLent = tx.split.friendsShare || 0;
+    if (splitTotalLent <= 0) return false;
+    const splitCollected =
+      tx.split.friends && tx.split.friends.length > 0
+        ? tx.split.friends.filter((f) => f.settled).reduce((s, f) => s + f.amount, 0)
+        : 0;
+    return splitCollected >= splitTotalLent;
+  }, [tx.split]);
+
+  const rowBgStyle = isDebtLend
+    ? (isSettled ? styles.rowSettledBg : styles.rowDebtLendBg)
+    : isDebtBorrow
+    ? (isSettled ? styles.rowSettledBg : styles.rowDebtBorrowBg)
+    : isSplit
+    ? (splitIsAllSettled ? styles.rowSettledBg : styles.rowSplitBg)
+    : null;
+
+  const isSplitReturn =
+    cat.id === 'cat_split_return' ||
+    cat.name?.toLowerCase().includes('split recovery') ||
+    cat.name?.toLowerCase().includes('split received') ||
+    Boolean(tx.settledTxId?.startsWith('split_settle:'));
+  const isDebtRepayment = cat.id === 'cat_debt_repayment' || cat.name?.toLowerCase().includes('debt repayment');
+
+  const { displayTitle, displayContext } = useMemo(() => {
+    if (isDebtLend || isDebtBorrow) {
+      const person = (tx.merchant || tx.borrowerOrLender || 'Friend').trim();
+      const cleanedNote = stripRenewal(tx.note?.trim());
+      const isDefaultDebtNote =
+        !cleanedNote ||
+        /^Lent to /i.test(cleanedNote) ||
+        /^Borrowed from /i.test(cleanedNote) ||
+        /^Recovered from /i.test(cleanedNote) ||
+        /^Repaid to /i.test(cleanedNote);
+
+      return {
+        displayTitle: isDefaultDebtNote ? person : cleanedNote,
+        displayContext: isDefaultDebtNote ? null : person,
+      };
+    }
+
+    if (
+      (isGoal || tx.vaultId) &&
+      (tx.type === 'vault_deposit' || tx.type === 'vault_withdraw' || tx.categoryId === 'cat_goal')
+    ) {
+      const cleanNote = tx.note?.trim() || '';
+      const matchGoal = /^(?:Saved to|Withdrawn from|Refund from deleted goal:?)\s*(.+)$/i.exec(cleanNote);
+      const fallbackName = matchGoal ? matchGoal[1].trim() : cleanNote || 'Savings goal';
+      const title = vaultObj ? vaultObj.name : fallbackName;
+
+      return {
+        displayTitle: stripRenewal(title),
+        displayContext: null,
+      };
+    }
+
+    if (tx.merchant && tx.merchant.trim()) {
+      const isAutoTracked = tx.note?.startsWith('Auto-tracked');
+      const merchantTrim = stripRenewal(tx.merchant.trim());
+
+      const matchDotReason = /^From (.+?)\s*·\s*(.+)$/i.exec(merchantTrim);
+      if (matchDotReason) {
+        return {
+          displayTitle: matchDotReason[1].trim(),
+          displayContext: cleanCtx(matchDotReason[2]),
+        };
+      }
+
+      const matchFromSimple = /^From (.+)$/i.exec(merchantTrim);
+      if (matchFromSimple && (isSplitReturn || isDebtRepayment || isSettled)) {
+        return {
+          displayTitle: matchFromSimple[1].trim(),
+          displayContext: !isAutoTracked && tx.note && tx.note.trim() ? cleanCtx(tx.note) : null,
+        };
+      }
+
+      return {
+        displayTitle: merchantTrim,
+        displayContext: !isAutoTracked && tx.note && tx.note.trim() ? cleanCtx(tx.note) : null,
+      };
+    }
+
+    if (!tx.note) {
+      return {
+        displayTitle: isTransfer ? 'Account transfer' : cat.name,
+        displayContext: null,
+      };
+    }
+    const trimmed = tx.note.trim();
+
+    if (trimmed.includes(' - ')) {
+      const parts = trimmed.split(' - ');
+      return {
+        displayTitle: stripRenewal(parts[0]),
+        displayContext: cleanCtx(parts.slice(1).join(' - ')),
+      };
+    }
+
+    const matchDotReason = /^From (.+?)\s*·\s*(.+)$/i.exec(trimmed);
+    if (matchDotReason) {
+      return {
+        displayTitle: matchDotReason[1].trim(),
+        displayContext: cleanCtx(matchDotReason[2]),
+      };
+    }
+
+    const matchSplitWithReason = /^Received from (.+?)\s*\(\s*Split Share\s*-\s*(.+?)\s*\)$/i.exec(trimmed);
+    if (matchSplitWithReason) {
+      return {
+        displayTitle: matchSplitWithReason[1].trim(),
+        displayContext: cleanCtx(matchSplitWithReason[2]),
+      };
+    }
+
+    const matchSplitSimple = /^Received from (.+?)\s*\((?:Split Share|Settled)[^)]*\)$/i.exec(trimmed);
+    if (matchSplitSimple) {
+      return {
+        displayTitle: matchSplitSimple[1].trim(),
+        displayContext: null,
+      };
+    }
+
+    const matchRepaidTo = /^Repaid to (.+?)(?:\s*\(Debt Cleared\))?$/i.exec(trimmed);
+    if (matchRepaidTo) {
+      return {
+        displayTitle: matchRepaidTo[1].trim(),
+        displayContext: null,
+      };
+    }
+
+    const matchFromSimple = /^From (.+)$/i.exec(trimmed);
+    if (matchFromSimple && (isSplitReturn || isDebtRepayment || isSettled)) {
+      return {
+        displayTitle: matchFromSimple[1].trim(),
+        displayContext: null,
+      };
+    }
+
+    return {
+      displayTitle: stripRenewal(trimmed),
+      displayContext: null,
+    };
+  }, [tx, cat.name, vaultObj, isDebtLend, isDebtBorrow, isGoal, isTransfer, isSplitReturn, isDebtRepayment, isSettled]);
+
+  const primaryMetaLabel = isGoal
+    ? tx.type === 'vault_withdraw'
+      ? 'Goal withdrawal'
+      : 'Savings goal'
+    : isTransfer
+    ? `${fromAccountLabel} → ${toAccountLabel}`
+    : isDebtLend
+    ? isSettled
+      ? 'Lent · Settled'
+      : 'Lent'
+    : isDebtBorrow
+    ? isSettled
+      ? 'Borrowed · Settled'
+      : 'Borrowed'
+    : isSplitReturn
+    ? 'Split recovery'
+    : isDebtRepayment
+    ? tx.type === 'expense'
+      ? 'Debt repaid'
+      : 'Debt recovered'
+    : cat.name;
+
+  const inlineMetaText = [primaryMetaLabel, displayContext, tx.tag].filter(Boolean).join(' · ');
+
+  const txActions: MenuAction[] = useMemo(
+    () => [
+      { id: 'details', title: 'View Details', image: 'info.circle' as any },
+      { id: 'edit', title: 'Edit Transaction', image: 'pencil' as any },
+      { id: 'copy', title: 'Copy Details', image: 'doc.on.doc' as any },
+      { id: 'select', title: 'Select Item', image: 'checklist' as any },
+      { id: 'delete', title: 'Delete Transaction', image: 'trash.fill' as any, attributes: { destructive: true } },
+    ],
+    []
+  );
+
+  const rowInner = (
+    <>
+      {isSelectMode && (
+        <TouchableOpacity
+          style={styles.checkboxTouchTarget}
+          onPress={() => {
+            Haptics.selectionAsync().catch(() => {});
+            onToggleSelect(tx.id);
+          }}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+        >
+          {isSelected ? (
+            <View style={styles.radioSelected}>
+              <Check size={12} color="#0D0E12" strokeWidth={3.5} />
+            </View>
+          ) : (
+            <View style={styles.radioUnselected} />
+          )}
+        </TouchableOpacity>
+      )}
+
+      <View
+        style={[
+          styles.categoryIconCircle,
+          {
+            backgroundColor: isGoal
+              ? 'rgba(112, 214, 188, 0.12)'
+              : isTransfer
+              ? 'rgba(157, 198, 235, 0.12)'
+              : '#20232C',
+          },
+        ]}
+      >
+        {isGoal ? (
+          <Target size={16} color={expenseColors.accentGreen} strokeWidth={1.75} />
+        ) : isTransfer ? (
+          <ArrowRightLeft size={16} color="#9DC6EB" strokeWidth={1.75} />
+        ) : isDebtLend ? (
+          <HandCoins size={16} color={isSettled ? expenseColors.accentGreen : '#F48B8B'} strokeWidth={1.75} />
+        ) : isDebtBorrow ? (
+          <HandCoins size={16} color={isSettled ? expenseColors.accentGreen : '#F4CD89'} strokeWidth={1.75} />
+        ) : (
+          <CategoryIcon category={cat} size={16} color={cat.color || '#A2A5B0'} strokeWidth={1.75} fill={true} />
+        )}
+      </View>
+
+      <View style={styles.transactionCenter}>
+        <AppText style={styles.transactionTitle} numberOfLines={1} ellipsizeMode="tail">
+          {displayTitle}
+        </AppText>
+
+        <View style={styles.badgeRow}>
+          <AppText style={styles.rowMetaText} numberOfLines={1} ellipsizeMode="tail">
+            {inlineMetaText}
+          </AppText>
+
+          {isSplit && (
+            <View style={[styles.splitPill, splitIsAllSettled && styles.splitSettledPill]}>
+              <AppText
+                style={[styles.splitPillText, splitIsAllSettled && styles.splitSettledPillText]}
+                numberOfLines={1}
+              >
+                {splitIsAllSettled ? 'Split · Settled' : 'Split'}
+              </AppText>
+            </View>
+          )}
+
+          {isOutlier && !isSplit && (
+            <View style={styles.outlierBadge}>
+              <AlertCircle size={9} color="#F8B195" strokeWidth={2} />
+              <AppText style={styles.outlierBadgeText} numberOfLines={1}>
+                High
+              </AppText>
+            </View>
+          )}
+
+          {tx.type === 'expense' && (tx.vaultId || tx.excludeFromBudget || Boolean(tx.goalFundedAmount && tx.goalFundedAmount > 0)) && (
+            <View style={styles.goalFundedBadge}>
+              <Shield size={9} color="#8CD9C8" strokeWidth={2} />
+              <AppText style={styles.goalFundedBadgeText} numberOfLines={1}>
+                {tx.goalFundedAmount && tx.goalFundedAmount < tx.amount
+                  ? `Goal ${sym}${Math.round(tx.goalFundedAmount).toLocaleString('en-IN')}`
+                  : 'Goal funded'}
+              </AppText>
+            </View>
+          )}
+        </View>
+      </View>
+
+      <View style={styles.amountCol}>
+        <AppText
+          style={[
+            styles.transactionAmountText,
+            isGoal && (tx.type === 'vault_withdraw' ? styles.incomeAmount : styles.goalDepositAmount),
+            !isGoal && isDebtLend && (isSettled ? styles.settledAmount : styles.debtLendPendingAmount),
+            !isGoal && isDebtBorrow && (isSettled ? styles.settledAmount : styles.debtBorrowPendingAmount),
+            !isGoal && !isDebt && isExpense && styles.expenseAmount,
+            !isGoal && !isDebt && isIncome && styles.incomeAmount,
+            !isGoal && isTransfer && styles.transferAmount,
+          ]}
+          numberOfLines={1}
+        >
+          {amountDisplay}
+        </AppText>
+        {isSplit ? (
+          <View style={styles.splitSubAmtRow}>
+            <AppText style={styles.splitSubAmountText} numberOfLines={1} ellipsizeMode="tail">
+              {splitIsAllSettled ? 'Settled' : `Your ${formatMoney(tx.split?.yourShare || 0, sym)}`}
+            </AppText>
+            <ChevronRight size={10} color="#7E8394" />
+          </View>
+        ) : (
+          <AppText style={styles.accountSubText} numberOfLines={1} ellipsizeMode="tail">
+            {fromAccountLabel}
+          </AppText>
+        )}
+      </View>
+    </>
+  );
+
+  if (isSelectMode) {
+    return (
+      <TouchableOpacity
+        style={[styles.transactionRow, !isLast && styles.rowDivider]}
+        activeOpacity={0.7}
+        onPress={() => {
+          Haptics.selectionAsync().catch(() => {});
+          onToggleSelect(tx.id);
+        }}
+      >
+        {rowInner}
+      </TouchableOpacity>
+    );
+  }
+
+  const handleTxPress = () => {
+    Haptics.selectionAsync().catch(() => {});
+    onOpenDetails(tx.id);
+  };
+
+  const rowTouchable =
+    Platform.OS === 'ios' ? (
+      <Pressable
+        style={({ pressed }) => [
+          styles.transactionRow,
+          !isLast && styles.rowDivider,
+          pressed && { opacity: 0.75 },
+        ]}
+        onPressIn={() => {
+          touchStartTimeRef.current = Date.now();
+        }}
+        onPress={() => {
+          if (Date.now() - touchStartTimeRef.current > 280) return;
+          handleTxPress();
+        }}
+      >
+        {rowInner}
+      </Pressable>
+    ) : (
+      <View style={[styles.transactionRow, !isLast && styles.rowDivider]}>
+        {rowInner}
+      </View>
+    );
+
+  return (
+    <NativeLiquidMenu
+      title={(tx.note || (isTransfer ? 'Account Transfer' : cat.name)).toUpperCase()}
+      actions={txActions}
+      shouldOpenOnLongPress={true}
+      onPress={handleTxPress}
+      onSelect={(actionId) => {
+        if (actionId === 'details') {
+          Haptics.selectionAsync().catch(() => {});
+          onOpenDetails(tx.id);
+        } else if (actionId === 'edit') {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+          onEdit(tx);
+        } else if (actionId === 'copy') {
+          const formattedDate = parseTxDate(tx.date).toLocaleDateString('en-US', {
+            day: 'numeric',
+            month: 'short',
+          });
+          const copyText = `${(tx.note || cat.name).toUpperCase()}: ${amountDisplay} (${formattedDate.toUpperCase()})`;
+          Clipboard.setStringAsync(copyText).catch(() => {});
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        } else if (actionId === 'select') {
+          onEnterSelectWithTx(tx.id);
+        } else if (actionId === 'delete') {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+          onDelete(tx.id);
+        }
+      }}
+      style={{ width: '100%' }}
+    >
+      {rowTouchable}
+    </NativeLiquidMenu>
+  );
+});
+LedgerTransactionRow.displayName = 'LedgerTransactionRow';
+
+interface LedgerFolderRowProps {
+  folderKey: string;
+  folderName: string;
+  folderEmoji: string;
+  folderTxs: ExpenseTransaction[];
+  folderTotal: number;
+  isLast: boolean;
+  isSelectMode: boolean;
+  isAllSelected: boolean;
+  sym: string;
+  onOpenFolder: (folderKey: string, folderName: string, folderEmoji: string) => void;
+  onToggleSelectFolder: (txIds: string[], isAllSelected: boolean) => void;
+  onEnterSelectWithFolder: (txIds: string[]) => void;
+  onDissolveFolder: (folderKey: string) => void;
+  onDeleteFolderAndTxs: (folderKey: string, txIds: string[]) => void;
+}
+
+const LedgerFolderRow = React.memo<LedgerFolderRowProps>(({
+  folderKey,
+  folderName,
+  folderEmoji,
+  folderTxs,
+  folderTotal,
+  isLast,
+  isSelectMode,
+  isAllSelected,
+  sym,
+  onOpenFolder,
+  onToggleSelectFolder,
+  onEnterSelectWithFolder,
+  onDissolveFolder,
+  onDeleteFolderAndTxs,
+}) => {
+  const touchStartTimeRef = useRef(0);
+  const txIds = useMemo(() => folderTxs.map((t) => t.id), [folderTxs]);
+
+  const folderActions: MenuAction[] = useMemo(
+    () => [
+      { id: 'details', title: 'Open Folder', image: 'folder.fill' as any },
+      { id: 'copy', title: 'Copy Summary', image: 'doc.on.doc' as any },
+      {
+        id: 'select',
+        title: isAllSelected ? 'Deselect All Items' : 'Select All Items',
+        image: 'checkmark.circle' as any,
+      },
+      { id: 'dissolve', title: 'Dissolve Folder (Keep Items)', image: 'folder.badge.minus' as any },
+      { id: 'delete', title: 'Delete Folder & All Items', image: 'trash' as any, attributes: { destructive: true } },
+    ],
+    [isAllSelected]
+  );
+
+  const folderRowInner = (
+    <>
+      {isSelectMode && (
+        <TouchableOpacity
+          style={styles.checkboxTouchTarget}
+          onPress={() => {
+            Haptics.selectionAsync().catch(() => {});
+            onToggleSelectFolder(txIds, isAllSelected);
+          }}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+        >
+          {isAllSelected ? (
+            <View style={styles.radioSelected}>
+              <Check size={12} color="#0D0E12" strokeWidth={3.5} />
+            </View>
+          ) : (
+            <View style={styles.radioUnselected} />
+          )}
+        </TouchableOpacity>
+      )}
+
+      <View style={styles.folderIconCircle}>
+        <Folder size={16} color="#9DC6EB" strokeWidth={1.75} />
+      </View>
+
+      <View style={styles.folderInfoCol}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}>
+          <AppText style={[styles.folderTitleText, { flexShrink: 1 }]} numberOfLines={1}>
+            {folderName}
+          </AppText>
+          <View style={[styles.tripFolderPill, { flexShrink: 0 }]}>
+            <AppText style={styles.tripFolderPillText}>Folder</AppText>
+          </View>
+        </View>
+        <AppText style={styles.folderSubText} numberOfLines={1}>
+          {folderTxs.length} item{folderTxs.length !== 1 ? 's' : ''}
+        </AppText>
+      </View>
+
+      <View style={styles.folderRightCol}>
+        <AppText style={styles.folderTotalText} numberOfLines={1}>
+          -{sym}{folderTotal.toLocaleString('en-IN')}
+        </AppText>
+        <ChevronRight size={15} color="#7E8394" />
+      </View>
+    </>
+  );
+
+  if (isSelectMode) {
+    return (
+      <TouchableOpacity
+        style={[styles.folderRowContainer, !isLast && styles.rowDivider]}
+        activeOpacity={0.7}
+        onPress={() => {
+          Haptics.selectionAsync().catch(() => {});
+          onToggleSelectFolder(txIds, isAllSelected);
+        }}
+      >
+        {folderRowInner}
+      </TouchableOpacity>
+    );
+  }
+
+  const handleFolderPress = () => {
+    Haptics.selectionAsync().catch(() => {});
+    onOpenFolder(folderKey, folderName, folderEmoji);
+  };
+
+  const folderTouchable =
+    Platform.OS === 'ios' ? (
+      <Pressable
+        style={({ pressed }) => [
+          styles.folderRowContainer,
+          !isLast && styles.rowDivider,
+          pressed && { opacity: 0.75 },
+        ]}
+        onPressIn={() => {
+          touchStartTimeRef.current = Date.now();
+        }}
+        onPress={() => {
+          if (Date.now() - touchStartTimeRef.current > 280) return;
+          handleFolderPress();
+        }}
+      >
+        {folderRowInner}
+      </Pressable>
+    ) : (
+      <View style={[styles.folderRowContainer, !isLast && styles.rowDivider]}>
+        {folderRowInner}
+      </View>
+    );
+
+  return (
+    <NativeLiquidMenu
+      title={`${folderEmoji || '📁'} ${folderName.toUpperCase()}`}
+      actions={folderActions}
+      shouldOpenOnLongPress={true}
+      onPress={handleFolderPress}
+      onSelect={(actionId) => {
+        if (actionId === 'details') {
+          Haptics.selectionAsync().catch(() => {});
+          onOpenFolder(folderKey, folderName, folderEmoji);
+        } else if (actionId === 'copy') {
+          const copyText = `${folderEmoji || '📁'} ${folderName.toUpperCase()}: -${sym}${folderTotal.toLocaleString('en-IN')} (${folderTxs.length} items)`;
+          Clipboard.setStringAsync(copyText).catch(() => {});
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        } else if (actionId === 'select') {
+          onEnterSelectWithFolder(txIds);
+        } else if (actionId === 'dissolve') {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+          onDissolveFolder(folderKey);
+        } else if (actionId === 'delete') {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+          Alert.alert(
+            'Delete folder and its transactions?',
+            `${folderTxs.length} transaction${folderTxs.length === 1 ? '' : 's'} in this folder will be deleted too. Use "Dissolve" to keep them.`,
+            [
+              { text: 'Cancel', style: 'cancel' },
+              {
+                text: 'Delete all',
+                style: 'destructive',
+                onPress: () => onDeleteFolderAndTxs(folderKey, txIds),
+              },
+            ]
+          );
+        }
+      }}
+      style={{ width: '100%' }}
+    >
+      {folderTouchable}
+    </NativeLiquidMenu>
+  );
+});
+LedgerFolderRow.displayName = 'LedgerFolderRow';
 
 export const ExpenseLedger: React.FC = () => {
   const router = useRouter();
@@ -177,14 +882,11 @@ export const ExpenseLedger: React.FC = () => {
   formatAmount,
   setActiveAccountFilter,
   setSmartSearchQuery,
-  getFilteredTransactions,
-  getSmartSearchResult,
   toggleSelectTransaction,
   clearSelectedTransactions,
   deleteEventFolder,
   removeTransactions,
   updateTransactionsCategory,
-  settleTransaction,
 } = useExpenseStore(
   useShallow((s) => ({
     accounts: s.accounts,
@@ -199,14 +901,11 @@ export const ExpenseLedger: React.FC = () => {
     formatAmount: s.formatAmount,
     setActiveAccountFilter: s.setActiveAccountFilter,
     setSmartSearchQuery: s.setSmartSearchQuery,
-    getFilteredTransactions: s.getFilteredTransactions,
-    getSmartSearchResult: s.getSmartSearchResult,
     toggleSelectTransaction: s.toggleSelectTransaction,
     clearSelectedTransactions: s.clearSelectedTransactions,
     deleteEventFolder: s.deleteEventFolder,
     removeTransactions: s.removeTransactions,
     updateTransactionsCategory: s.updateTransactionsCategory,
-    settleTransaction: s.settleTransaction,
   }))
 );
 
@@ -216,44 +915,97 @@ export const ExpenseLedger: React.FC = () => {
   const [selectedSplitTx, setSelectedSplitTx] = useState<ExpenseTransaction | null>(null);
   const [isReviewModalVisible, setIsReviewModalVisible] = useState(false);
   const pendingTransactions = useSettingsStore((s) => s.pendingTransactions);
-  const [placeholderIndex, setPlaceholderIndex] = useState(0);
+  const [searchDraft, setSearchDraft] = useState(smartSearchQuery);
+  const [prevExternalQuery, setPrevExternalQuery] = useState(smartSearchQuery);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [isAiCardExpanded, setIsAiCardExpanded] = useState(false);
+  const [visibleMonthsCount, setVisibleMonthsCount] = useState(2);
   const isSearchActive = Boolean(smartSearchQuery.trim().length > 0);
   const searchInputRef = useRef<any>(null);
   const accountFilterScrollRef = useRef<any>(null);
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const sym = currencySymbol || '₹';
 
+  // Keep local draft synced only if smartSearchQuery changed externally (e.g. resetAllData / deep link)
+  if (smartSearchQuery !== prevExternalQuery) {
+    setPrevExternalQuery(smartSearchQuery);
+    setSearchDraft(smartSearchQuery);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    };
+  }, []);
+
   const accountFilterList = useMemo(() => ['All', ...accounts.map((a) => a.name)], [accounts]);
 
-  const accountTxCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    counts['All'] = transactions.length;
+  // O(1) lookup maps to avoid repeated array.find() calls per row
+  const { accountById, accountIdByNameLower } = useMemo(() => {
+    const byId = new Map<string, string>();
+    const byName = new Map<string, string>();
+    for (const acc of accounts) {
+      byId.set(acc.id, acc.name);
+      if (acc.name) byName.set(acc.name.trim().toLowerCase(), acc.id);
+    }
+    return { accountById: byId, accountIdByNameLower: byName };
+  }, [accounts]);
 
-    accounts.forEach((acc) => {
-      const accNameLower = (acc.name || '').trim().toLowerCase();
-      const count = transactions.filter((t) => {
-        const txAccNameLower = (t.accountName || '').trim().toLowerCase();
-        const txToAccNameLower = (t.toAccountName || '').trim().toLowerCase();
-        return (
-          t.accountId === acc.id ||
-          t.toAccountId === acc.id ||
-          (accNameLower && (txAccNameLower === accNameLower || txToAccNameLower === accNameLower)) ||
-          t.accountId === acc.name
-        );
-      }).length;
-      counts[acc.name] = count;
-      counts[acc.id] = count;
-    });
+  const categoryById = useMemo(() => {
+    const map = new Map<string, ExpenseCategory>();
+    for (const c of DEFAULT_INCOME_CATEGORIES) map.set(c.id, c);
+    for (const c of categories) map.set(c.id, c);
+    return map;
+  }, [categories]);
+
+  const vaultById = useMemo(() => {
+    const map = new Map<string, SavingsVault>();
+    for (const v of savingsVaults || []) map.set(v.id, v);
+    return map;
+  }, [savingsVaults]);
+
+  const folderById = useMemo(() => {
+    const map = new Map<string, EventFolder>();
+    for (const f of eventFolders || []) map.set(f.id, f);
+    return map;
+  }, [eventFolders]);
+
+  const selectedIdSet = useMemo(() => new Set(selectedTransactionIds), [selectedTransactionIds]);
+
+  // Single-pass O(T) account counts instead of O(A * T)
+  const accountTxCounts = useMemo(() => {
+    const counts: Record<string, number> = { All: transactions.length };
+    for (const acc of accounts) {
+      counts[acc.name] = 0;
+      counts[acc.id] = 0;
+    }
+
+    for (const t of transactions) {
+      const matchedIds = new Set<string>();
+      if (t.accountId && accountById.has(t.accountId)) matchedIds.add(t.accountId);
+      if (t.toAccountId && accountById.has(t.toAccountId)) matchedIds.add(t.toAccountId);
+      if (t.accountName) {
+        const id = accountIdByNameLower.get(t.accountName.trim().toLowerCase());
+        if (id) matchedIds.add(id);
+      }
+      if (t.toAccountName) {
+        const id = accountIdByNameLower.get(t.toAccountName.trim().toLowerCase());
+        if (id) matchedIds.add(id);
+      }
+      if (t.accountId) {
+        const id = accountIdByNameLower.get(t.accountId.trim().toLowerCase());
+        if (id) matchedIds.add(id);
+      }
+      matchedIds.forEach((id) => {
+        counts[id] = (counts[id] || 0) + 1;
+        const name = accountById.get(id);
+        if (name) counts[name] = (counts[name] || 0) + 1;
+      });
+    }
 
     return counts;
-  }, [accounts, transactions]);
-
-  const animHeader = useRef(new Animated.Value(1)).current;
-  const animSearch = useRef(new Animated.Value(1)).current;
-  const animFilters = useRef(new Animated.Value(1)).current;
-  const animList = useRef(new Animated.Value(1)).current;
+  }, [accounts, transactions, accountById, accountIdByNameLower]);
 
   // Standard HIG tap active tab to scroll to top
   useScrollToTop(scrollRef);
@@ -266,14 +1018,6 @@ export const ExpenseLedger: React.FC = () => {
       });
     }, [])
   );
-
-  // Rotate smart search placeholder smoothly every 4 seconds
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setPlaceholderIndex((prev) => (prev + 1) % ROTATING_SEARCH_PLACEHOLDERS.length);
-    }, 4000);
-    return () => clearInterval(timer);
-  }, []);
 
   // Scroll active account filter into view when selected
   useEffect(() => {
@@ -289,16 +1033,68 @@ export const ExpenseLedger: React.FC = () => {
     }
   }, [activeAccountFilter, accountFilterList]);
 
-  const handleToggleSelectMode = () => {
+  const commitSearchQuery = useCallback(
+    (q: string) => {
+      setPrevExternalQuery(q);
+      setSmartSearchQuery(q);
+    },
+    [setSmartSearchQuery]
+  );
+
+  const handleSearchChange = useCallback(
+    (text: string) => {
+      setSearchDraft(text);
+      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+      if (text.trim().length === 0) {
+        commitSearchQuery('');
+        setIsAiCardExpanded(false);
+        return;
+      }
+      searchDebounceRef.current = setTimeout(() => {
+        commitSearchQuery(text);
+      }, 160);
+    },
+    [commitSearchQuery]
+  );
+
+  const handleClearSearch = useCallback(() => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    setSearchDraft('');
+    commitSearchQuery('');
+    setIsAiCardExpanded(false);
+  }, [commitSearchQuery]);
+
+  const handleSubmitSearch = useCallback(() => {
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    commitSearchQuery(searchDraft);
+    Keyboard.dismiss();
+    setIsSearchFocused(false);
+  }, [searchDraft, commitSearchQuery]);
+
+  const handleDoneSearch = useCallback(() => {
     Haptics.selectionAsync().catch(() => {});
-    triggerSpringAnimation();
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    if (searchDraft !== smartSearchQuery) {
+      commitSearchQuery(searchDraft);
+    }
+    Keyboard.dismiss();
+    searchInputRef.current?.blur();
+    setIsSearchFocused(false);
+  }, [searchDraft, smartSearchQuery, commitSearchQuery]);
+
+  const handleFocusSearch = useCallback(() => setIsSearchFocused(true), []);
+  const handleBlurSearch = useCallback(() => setIsSearchFocused(false), []);
+
+  const handleToggleSelectMode = useCallback(() => {
+    Haptics.selectionAsync().catch(() => {});
     if (isSelectMode) {
       clearSelectedTransactions();
       setIsSelectMode(false);
     } else {
       setIsSelectMode(true);
     }
-  };
+  }, [isSelectMode, clearSelectedTransactions]);
 
   // Category Actions for Batch Categorization
   const categoryMenuActions: MenuAction[] = useMemo(() => {
@@ -310,111 +1106,115 @@ export const ExpenseLedger: React.FC = () => {
       }));
   }, [categories]);
 
-  // Statistical Anomaly / Outlier Calculation (Z-Score approximation per category)
+  // Statistical Anomaly / Outlier Calculation (scoped to recent 90 days so it stays fast as history grows)
   const categoryAverages = useMemo(() => {
-    const map: Record<string, { avg: number; stdDev: number }> = {};
-    categories.forEach((cat) => {
-      const catTxs = transactions.filter(
-        (t) => t.categoryId === cat.id && t.type === 'expense' && !t.excludeFromBudget && !t.vaultId
-      );
-      if (catTxs.length >= 2) {
-        const sum = catTxs.reduce((acc, t) => acc + (t.split ? (t.split.yourShare ?? t.amount) : t.amount), 0);
-        const avg = sum / catTxs.length;
-        const variance = catTxs.reduce((acc, t) => {
-          const personalAmt = t.split ? (t.split.yourShare ?? t.amount) : t.amount;
-          return acc + Math.pow(personalAmt - avg, 2);
-        }, 0) / catTxs.length;
-        const stdDev = Math.sqrt(variance);
-        map[cat.id] = { avg, stdDev };
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - 90);
+    const cutoffStr = `${cutoff.getFullYear()}-${String(cutoff.getMonth() + 1).padStart(2, '0')}-${String(cutoff.getDate()).padStart(2, '0')}`;
+    const byCat = new Map<string, number[]>();
+
+    for (const t of transactions) {
+      if (
+        t.type !== 'expense' ||
+        t.excludeFromBudget ||
+        t.vaultId ||
+        !t.categoryId ||
+        (t.date || '') < cutoffStr
+      ) {
+        continue;
       }
+      const amt = t.split ? (t.split.yourShare ?? t.amount) : t.amount;
+      let list = byCat.get(t.categoryId);
+      if (!list) {
+        list = [];
+        byCat.set(t.categoryId, list);
+      }
+      list.push(amt);
+    }
+
+    const map: Record<string, { avg: number; stdDev: number }> = {};
+    byCat.forEach((amounts, catId) => {
+      if (amounts.length < 2) return;
+      const sum = amounts.reduce((acc, a) => acc + a, 0);
+      const avg = sum / amounts.length;
+      const variance = amounts.reduce((acc, a) => acc + Math.pow(a - avg, 2), 0) / amounts.length;
+      map[catId] = { avg, stdDev: Math.sqrt(variance) };
     });
     return map;
-  }, [categories, transactions]);
+  }, [transactions]);
 
-  // Unified Pending Debts & Lent Receivables (Soft Pastel Aesthetics)
-  const pendingLentList = useMemo(() => {
-    const list: Array<{ id: string; title: string; borrower: string; amount: number; tx: ExpenseTransaction }> = [];
-    transactions.forEach((tx) => {
-      if (tx.type === 'debt_lend' && !tx.isSettled) {
-        list.push({
-          id: tx.id,
-          title: tx.note || 'Lent to Friend',
-          borrower: tx.borrowerOrLender || 'Friend',
-          amount: tx.amount,
-          tx,
-        });
+  // Single-pass count of pending receivables/debts for the shortcut badge
+  const pendingDebtsCount = useMemo(() => {
+    let count = 0;
+    for (const tx of transactions) {
+      if ((tx.type === 'debt_lend' || tx.type === 'debt_borrow') && !tx.isSettled) {
+        count += 1;
       } else if (tx.split && !tx.split.settled) {
         let pendingAmt = 0;
         if (tx.split.friends && tx.split.friends.length > 0) {
-          pendingAmt = tx.split.friends.filter((f) => !f.settled).reduce((s, f) => s + f.amount, 0);
+          for (const f of tx.split.friends) {
+            if (!f.settled) pendingAmt += f.amount;
+          }
         } else {
           pendingAmt = tx.split.friendsShare || 0;
         }
-        if (pendingAmt > 0) {
-          list.push({
-            id: tx.id,
-            title: tx.note || 'Split Bill',
-            borrower: tx.split.friendNames || 'Friends',
-            amount: pendingAmt,
-            tx,
-          });
-        }
+        if (pendingAmt > 0) count += 1;
       }
-    });
-    return list;
+    }
+    return count;
   }, [transactions]);
 
-  const pendingBorrowList = useMemo(() => {
-    const list: Array<{ id: string; title: string; borrower: string; amount: number; tx: ExpenseTransaction }> = [];
-    transactions.forEach((tx) => {
-      if (tx.type === 'debt_borrow' && !tx.isSettled) {
-        list.push({
-          id: tx.id,
-          title: tx.note || 'Borrowed from Friend',
-          borrower: tx.borrowerOrLender || 'Friend',
-          amount: tx.amount,
-          tx,
-        });
-      }
+  const hasPendingDebts = pendingDebtsCount > 0;
+
+  const accountFilteredTxs = useMemo(() => {
+    if (!activeAccountFilter || activeAccountFilter === 'All') return transactions;
+    const matchedAcc = accounts.find(
+      (a) => a.id === activeAccountFilter || a.name.toLowerCase() === activeAccountFilter.toLowerCase()
+    );
+    const filterLower = activeAccountFilter.trim().toLowerCase();
+    const matchedNameLower = matchedAcc?.name.trim().toLowerCase();
+    return transactions.filter((t) => {
+      const txAccNameLower = (t.accountName || '').trim().toLowerCase();
+      const txToAccNameLower = (t.toAccountName || '').trim().toLowerCase();
+      return (
+        (matchedAcc && (t.accountId === matchedAcc.id || t.toAccountId === matchedAcc.id)) ||
+        (matchedNameLower && (txAccNameLower === matchedNameLower || txToAccNameLower === matchedNameLower)) ||
+        txAccNameLower === filterLower ||
+        txToAccNameLower === filterLower ||
+        t.accountId === activeAccountFilter
+      );
     });
-    return list;
-  }, [transactions]);
+  }, [transactions, accounts, activeAccountFilter]);
 
-  const totalPendingLent = useMemo(() => {
-    return pendingLentList.reduce((sum, item) => sum + item.amount, 0);
-  }, [pendingLentList]);
-
-  const totalPendingBorrow = useMemo(() => {
-    return pendingBorrowList.reduce((sum, item) => sum + item.amount, 0);
-  }, [pendingBorrowList]);
-
-  const hasPendingDebts = totalPendingLent > 0 || totalPendingBorrow > 0;
-
-  const deviceAiInfo = useMemo(() => getDeviceAiEngineInfo(), []);
-  const aiResult = useMemo(() => getSmartSearchResult(), [transactions, activeAccountFilter, smartSearchQuery, accounts, categories]);
+  // Run executeSmartQuery ONCE per debounced query (instead of twice per keystroke)
+  const aiResult = useMemo(() => {
+    if (!smartSearchQuery.trim()) return null;
+    return executeSmartQuery(smartSearchQuery, accountFilteredTxs, categories, accounts, sym);
+  }, [smartSearchQuery, accountFilteredTxs, categories, accounts, sym]);
 
   const filteredTxs = useMemo(() => {
-    let list = getFilteredTransactions();
-    if (selectedCategoryFilter !== 'All') {
-      list = list.filter((t) => {
-        if (t.categoryId === selectedCategoryFilter) return true;
-        if (selectedCategoryFilter === 'cat_split_return' && Boolean(t.settledTxId?.startsWith('split_settle:'))) return true;
-        if (
-          selectedCategoryFilter === 'cat_salary' &&
-          t.type === 'income' &&
-          (!t.categoryId || t.categoryId === 'cat_income' || t.categoryId === 'cat_salary')
-        ) return true;
-        return false;
-      });
-    }
-    return list;
-  }, [transactions, activeAccountFilter, smartSearchQuery, accounts, categories, selectedCategoryFilter]);
+    const baseList = aiResult ? aiResult.matchedTransactions : accountFilteredTxs;
+    if (selectedCategoryFilter === 'All') return baseList;
+    return baseList.filter((t) => {
+      if (t.categoryId === selectedCategoryFilter) return true;
+      if (selectedCategoryFilter === 'cat_split_return' && Boolean(t.settledTxId?.startsWith('split_settle:'))) return true;
+      if (
+        selectedCategoryFilter === 'cat_salary' &&
+        t.type === 'income' &&
+        (!t.categoryId || t.categoryId === 'cat_income' || t.categoryId === 'cat_salary')
+      ) {
+        return true;
+      }
+      return false;
+    });
+  }, [aiResult, accountFilteredTxs, selectedCategoryFilter]);
 
-  // Selected rows that are still visible: a filter or search change must not leave hidden rows selected for bulk actions
+  // Selected rows that are still visible (skipped when not in select mode)
   const visibleSelectedIds = useMemo(() => {
+    if (!isSelectMode || selectedTransactionIds.length === 0) return EMPTY_STRING_ARRAY;
     const visible = new Set(filteredTxs.map((t) => t.id));
     return selectedTransactionIds.filter((id) => visible.has(id));
-  }, [filteredTxs, selectedTransactionIds]);
+  }, [isSelectMode, filteredTxs, selectedTransactionIds]);
 
   const categoryFilterDropdownActions: MenuAction[] = useMemo(() => {
     const isAll = selectedCategoryFilter === 'All';
@@ -458,41 +1258,36 @@ export const ExpenseLedger: React.FC = () => {
     ];
   }, [categories, selectedCategoryFilter]);
 
-  const getCategoryObj = (catId?: string, type?: string): ExpenseCategory => {
-    const cat = categories.find((c) => c.id === catId);
-    if (cat) return cat;
-    const incMatch = DEFAULT_INCOME_CATEGORIES.find((c) => c.id === catId);
-    if (incMatch) return incMatch;
-    if (type === 'income' || catId?.includes('income') || catId?.includes('salary') || catId?.includes('bonus') || catId?.includes('freelance') || catId?.includes('invest')) {
-      return { id: 'cat_salary', name: 'Salary / Income', emoji: '💼', color: '#8CD9C8', iconName: 'Briefcase' };
-    }
-    return categories.find((c) => c.id === 'cat_misc') || {
-      id: 'cat_misc',
-      name: 'General',
-      emoji: '⋯',
-      color: '#8E95A5',
-      iconName: 'MoreHorizontal',
-    };
-  };
+  const getCategoryObj = useCallback(
+    (catId?: string, type?: string): ExpenseCategory => {
+      if (catId) {
+        const hit = categoryById.get(catId);
+        if (hit) return hit;
+      }
+      if (
+        type === 'income' ||
+        catId?.includes('income') ||
+        catId?.includes('salary') ||
+        catId?.includes('bonus') ||
+        catId?.includes('freelance') ||
+        catId?.includes('invest')
+      ) {
+        return FALLBACK_SALARY_CAT;
+      }
+      return categoryById.get('cat_misc') || FALLBACK_GENERAL_CAT;
+    },
+    [categoryById]
+  );
 
-  const getAccountName = (accId?: string, fallbackName?: string) => {
-    if (!accId) return fallbackName || '';
-    const acc = accounts.find((a) => a.id === accId);
-    if (acc) return acc.name;
-    return fallbackName || accId.replace(/^acc_/, '').toUpperCase();
-  };
-
-  const renderCategoryIcon = (cat: ExpenseCategory) => {
-    return (
-      <CategoryIcon
-        category={cat}
-        size={16}
-        color={cat.color || '#FFFFFF'}
-        strokeWidth={2}
-        fill={true}
-      />
-    );
-  };
+  const getAccountName = useCallback(
+    (accId?: string, fallbackName?: string) => {
+      if (!accId) return fallbackName || '';
+      const accName = accountById.get(accId);
+      if (accName) return accName;
+      return fallbackName || accId.replace(/^acc_/, '').toUpperCase();
+    },
+    [accountById]
+  );
 
   // Sort All Transactions Strictly Reverse-Chronologically (Newest Date First, Newest Added First)
   const sortedFilteredTxs = useMemo(() => {
@@ -543,7 +1338,7 @@ export const ExpenseLedger: React.FC = () => {
         const existing = currentGroup.items.find(
           (item) => item.type === 'folder' && item.folderKey === folderKey
         );
-        const folderObj = eventFolders.find((f) => f.id === tx.folderId);
+        const folderObj = tx.folderId ? folderById.get(tx.folderId) : undefined;
         const folderName = folderObj?.name || tx.folderName || 'Event';
         const folderEmoji = folderObj?.emoji || '🌴';
 
@@ -571,11 +1366,10 @@ export const ExpenseLedger: React.FC = () => {
     // Return as array sorted strictly by ISO date descending (newest at top)
     const sortedEntries = Array.from(groupsMap.entries()).sort((a, b) => b[0].localeCompare(a[0]));
 
-    let prevMonth = '';
-    return sortedEntries.map(([dateKey, val]) => {
+    return sortedEntries.map(([dateKey, val], idx) => {
       const monthKey = dateKey.slice(0, 7) || 'other';
-      const isFirstInMonth = monthKey !== prevMonth;
-      prevMonth = monthKey;
+      const prevMonthKey = idx > 0 ? sortedEntries[idx - 1][0].slice(0, 7) || 'other' : '';
+      const isFirstInMonth = monthKey !== prevMonthKey;
 
       return {
         dateKey,
@@ -586,817 +1380,110 @@ export const ExpenseLedger: React.FC = () => {
         items: val.items,
       };
     });
-  }, [sortedFilteredTxs, eventFolders]);
+  }, [sortedFilteredTxs, folderById]);
 
-  const renderTransactionItem = (tx: ExpenseTransaction, isLast: boolean) => {
-    const cat = getCategoryObj(tx.categoryId, tx.type);
-    const isSelected = selectedTransactionIds.includes(tx.id);
-    const formattedDate = parseTxDate(tx.date).toLocaleDateString('en-US', {
-      day: 'numeric',
-      month: 'short',
-    });
+  const hasActiveFilter =
+    isSearchActive || activeAccountFilter !== 'All' || selectedCategoryFilter !== 'All';
 
-    const isTransfer = tx.type === 'transfer';
-    const isGoal = tx.type === 'vault_deposit' || tx.type === 'vault_withdraw' || tx.categoryId === 'cat_goal' || cat.id === 'cat_goal';
-    const isDebtLend = tx.type === 'debt_lend';
-    const isDebtBorrow = tx.type === 'debt_borrow';
-    const isDebt = isDebtLend || isDebtBorrow;
-    const isExpense = tx.type === 'expense' || !!tx.split || isDebtLend;
-    const isIncome = tx.type === 'income' || isDebtBorrow;
-
-    const isSettled = isDebtLend ? tx.isSettled : isDebtBorrow ? tx.isSettled : tx.split?.settled;
-
-    const formattedVal = formatAmount(tx.amount);
-    let amountDisplay = formattedVal;
-    if (isDebtLend) {
-      amountDisplay = isSettled
-        ? `✓ ${formattedVal}`
-        : `-${formattedVal}`;
-    } else if (isDebtBorrow) {
-      amountDisplay = isSettled
-        ? `✓ ${formattedVal}`
-        : `+${formattedVal}`;
-    } else if (tx.type === 'vault_deposit' || tx.categoryId === 'cat_goal') {
-      amountDisplay = formattedVal;
-    } else if (tx.type === 'vault_withdraw') {
-      amountDisplay = `+${formattedVal}`;
-    } else if (isExpense) {
-      amountDisplay = `-${formattedVal}`;
-    } else if (isIncome) {
-      amountDisplay = `+${formattedVal}`;
-    } else if (isTransfer) {
-      amountDisplay = `⇄ ${formattedVal}`;
+  const { displayedDateGroups, hiddenMonthsCount } = useMemo(() => {
+    if (hasActiveFilter) {
+      return { displayedDateGroups: dateGroups, hiddenMonthsCount: 0 };
     }
-
-    const catStats = categoryAverages[tx.categoryId];
-    const effectivePersonalAmt = tx.split ? (tx.split.yourShare ?? tx.amount) : tx.amount;
-    const isOutlier =
-      tx.type === 'expense' &&
-      !tx.excludeFromBudget &&
-      !tx.vaultId &&
-      !tx.goalFundedAmount &&
-      catStats &&
-      catStats.stdDev > 25 &&
-      effectivePersonalAmt > catStats.avg + 1.8 * catStats.stdDev;
-
-    const txActions: MenuAction[] = [
-      {
-        id: 'details',
-        title: 'View Details',
-        image: 'info.circle' as any,
-      },
-      {
-        id: 'edit',
-        title: 'Edit Transaction',
-        image: 'pencil' as any,
-      },
-      {
-        id: 'copy',
-        title: 'Copy Details',
-        image: 'doc.on.doc' as any,
-      },
-      {
-        id: 'select',
-        title: 'Select Item',
-        image: 'checklist' as any,
-      },
-      {
-        id: 'delete',
-        title: 'Delete Transaction',
-        image: 'trash.fill' as any,
-        attributes: { destructive: true },
-      },
-    ];
-
-    const isSplit = Boolean(tx.split);
-    const splitFriendsCount = tx.split
-      ? tx.split.friends && tx.split.friends.length > 0
-        ? tx.split.friends.length
-        : ((tx.split.friendNames || '').split(',').map((n) => n.trim()).filter(Boolean).length || 1)
-      : 0;
-    const splitCollected = tx.split
-      ? tx.split.friends && tx.split.friends.length > 0
-        ? tx.split.friends.filter((f) => f.settled).reduce((s, f) => s + f.amount, 0)
-        : tx.split.settled
-        ? tx.split.friendsShare || 0
-        : 0
-      : 0;
-    const splitTotalLent = tx.split ? tx.split.friendsShare || 0 : 0;
-    const splitIsAllSettled = Boolean(
-      tx.split?.settled || (splitTotalLent > 0 && splitCollected >= splitTotalLent)
-    );
-
-    const rowBgStyle = isDebtLend
-      ? (isSettled ? styles.rowSettledBg : styles.rowDebtLendBg)
-      : isDebtBorrow
-      ? (isSettled ? styles.rowSettledBg : styles.rowDebtBorrowBg)
-      : isSplit
-      ? (splitIsAllSettled ? styles.rowSettledBg : styles.rowSplitBg)
-      : null;
-
-    const isSplitReturn =
-      cat.id === 'cat_split_return' ||
-      cat.name?.toLowerCase().includes('split recovery') ||
-      cat.name?.toLowerCase().includes('split received') ||
-      Boolean(tx.settledTxId?.startsWith('split_settle:'));
-    const isDebtRepayment = cat.id === 'cat_debt_repayment' || cat.name?.toLowerCase().includes('debt repayment');
-
-    const { displayTitle, displayContext } = (() => {
-      const stripRenewal = (val: string | null | undefined): string => {
-        if (!val) return '';
-        return val.replace(/\s*\((?:renewal|renew)\)$/i, '').trim();
-      };
-
-      const cleanCtx = (val: string | null | undefined): string | null => {
-        if (!val) return null;
-        const cleaned = stripRenewal(val);
-        return cleaned ? cleaned.toUpperCase() : null;
-      };
-
-      // 1. Direct Debt Transactions (Lend / Borrow)
-      if (isDebtLend || isDebtBorrow) {
-        const person = (tx.merchant || tx.borrowerOrLender || 'Friend').trim();
-        const cleanNote = stripRenewal(tx.note?.trim());
-        const isDefaultDebtNote =
-          !cleanNote ||
-          /^Lent to /i.test(cleanNote) ||
-          /^Borrowed from /i.test(cleanNote) ||
-          /^Recovered from /i.test(cleanNote) ||
-          /^Repaid to /i.test(cleanNote);
-
-        return {
-          displayTitle: (isDefaultDebtNote ? person : cleanNote).toUpperCase(),
-          displayContext: isDefaultDebtNote ? null : person.toUpperCase(),
-        };
+    const seenMonths = new Set<string>();
+    const visible: LedgerDateGroup[] = [];
+    for (const g of dateGroups) {
+      seenMonths.add(g.monthKey);
+      if (seenMonths.size <= visibleMonthsCount) {
+        visible.push(g);
       }
-
-      // 2. Savings Goal / Vault Transactions (Strip redundant "Saved to" / "Withdrawn from" prefixes)
-      if (
-        (isGoal || tx.vaultId) &&
-        (tx.type === 'vault_deposit' || tx.type === 'vault_withdraw' || tx.categoryId === 'cat_goal')
-      ) {
-        const cleanNote = tx.note?.trim() || '';
-        const matchGoal = /^(?:Saved to|Withdrawn from|Refund from deleted goal:?)\s*(.+)$/i.exec(cleanNote);
-        const vault = tx.vaultId ? (savingsVaults || []).find((v) => v.id === tx.vaultId) : null;
-        const fallbackName = matchGoal ? matchGoal[1].trim() : cleanNote || 'SAVINGS GOAL';
-        const title = vault ? `${vault.emoji ? vault.emoji + ' ' : ''}${vault.name}`.trim() : fallbackName;
-
-        return {
-          displayTitle: stripRenewal(title).toUpperCase(),
-          displayContext: null,
-        };
-      }
-
-      // 3. Explicit Merchant field
-      if (tx.merchant && tx.merchant.trim()) {
-        const isAutoTracked = tx.note?.startsWith('Auto-tracked');
-        const merchantTrim = stripRenewal(tx.merchant.trim());
-
-        // Support dot separator in merchant field as well: "From Aditi · Youtube"
-        const matchDotReason = /^From (.+?)\s*·\s*(.+)$/i.exec(merchantTrim);
-        if (matchDotReason) {
-          return {
-            displayTitle: matchDotReason[1].trim().toUpperCase(),
-            displayContext: cleanCtx(matchDotReason[2]),
-          };
-        }
-
-        const matchFromSimple = /^From (.+)$/i.exec(merchantTrim);
-        if (matchFromSimple && (isSplitReturn || isDebtRepayment || isSettled)) {
-          return {
-            displayTitle: matchFromSimple[1].trim().toUpperCase(),
-            displayContext: !isAutoTracked && tx.note && tx.note.trim() ? cleanCtx(tx.note) : null,
-          };
-        }
-
-        return {
-          displayTitle: merchantTrim.toUpperCase(),
-          displayContext: !isAutoTracked && tx.note && tx.note.trim() ? cleanCtx(tx.note) : null,
-        };
-      }
-
-      if (!tx.note) {
-        return {
-          displayTitle: (isTransfer ? 'ACCOUNT TRANSFER' : cat.name).toUpperCase(),
-          displayContext: null,
-        };
-      }
-      const trimmed = tx.note.trim();
-
-      // Legacy hyphen separation: "Starbucks - Coffee with Alex"
-      if (trimmed.includes(' - ')) {
-        const parts = trimmed.split(' - ');
-        return {
-          displayTitle: stripRenewal(parts[0]).toUpperCase(),
-          displayContext: cleanCtx(parts.slice(1).join(' - ')),
-        };
-      }
-
-      // Modern dot separator: "From Ravi · Dinner at Barbeque Nation"
-      const matchDotReason = /^From (.+?)\s*·\s*(.+)$/i.exec(trimmed);
-      if (matchDotReason) {
-        return {
-          displayTitle: matchDotReason[1].trim().toUpperCase(),
-          displayContext: cleanCtx(matchDotReason[2]),
-        };
-      }
-
-      // Legacy verbose: "Received from Ravi (Split Share - Dinner at Barbeque Nation)"
-      const matchSplitWithReason = /^Received from (.+?)\s*\(\s*Split Share\s*-\s*(.+?)\s*\)$/i.exec(trimmed);
-      if (matchSplitWithReason) {
-        return {
-          displayTitle: matchSplitWithReason[1].trim().toUpperCase(),
-          displayContext: cleanCtx(matchSplitWithReason[2]),
-        };
-      }
-
-      // Simple: "Received from Ravi (Split Share)" or "Received from Ravi (Settled)"
-      const matchSplitSimple = /^Received from (.+?)\s*\((?:Split Share|Settled)[^)]*\)$/i.exec(trimmed);
-      if (matchSplitSimple) {
-        return {
-          displayTitle: matchSplitSimple[1].trim().toUpperCase(),
-          displayContext: null,
-        };
-      }
-
-      // Repaid: "Repaid to Ravi (Debt Cleared)" or "Repaid to Ravi"
-      const matchRepaidTo = /^Repaid to (.+?)(?:\s*\(Debt Cleared\))?$/i.exec(trimmed);
-      if (matchRepaidTo) {
-        return {
-          displayTitle: matchRepaidTo[1].trim().toUpperCase(),
-          displayContext: null,
-        };
-      }
-
-      // "From Ravi"
-      const matchFromSimple = /^From (.+)$/i.exec(trimmed);
-      if (matchFromSimple && (isSplitReturn || isDebtRepayment || isSettled)) {
-        return {
-          displayTitle: matchFromSimple[1].trim().toUpperCase(),
-          displayContext: null,
-        };
-      }
-
-      return {
-        displayTitle: stripRenewal(trimmed).toUpperCase(),
-        displayContext: null,
-      };
-    })();
-
-    const rowInner = (
-      <>
-        {/* Circular Checkbox in Select Mode (Exact reference style) */}
-        {isSelectMode && (
-          <TouchableOpacity
-            style={styles.checkboxTouchTarget}
-            onPress={() => {
-              Haptics.selectionAsync().catch(() => {});
-              toggleSelectTransaction(tx.id);
-            }}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-          >
-            {isSelected ? (
-              <View style={styles.radioSelected}>
-                <Check size={12} color="#0D0E12" strokeWidth={3.5} />
-              </View>
-            ) : (
-              <View style={styles.radioUnselected} />
-            )}
-          </TouchableOpacity>
-        )}
-
-        {/* Left: Category / Transfer / Debt / Goal Icon Squircle */}
-        <View
-          style={[
-            styles.categoryIconCircle,
-            {
-              backgroundColor: isGoal
-                ? 'rgba(112, 214, 188, 0.15)'
-                : isTransfer
-                ? 'rgba(96, 165, 250, 0.15)'
-                : isDebtLend
-                ? isSettled
-                  ? 'rgba(124, 217, 168, 0.12)'
-                  : 'rgba(242, 139, 130, 0.12)'
-                : isDebtBorrow
-                ? isSettled
-                  ? 'rgba(124, 217, 168, 0.12)'
-                  : 'rgba(251, 191, 36, 0.12)'
-                : isSplit
-                ? splitIsAllSettled
-                  ? 'rgba(124, 217, 168, 0.12)'
-                  : 'rgba(255, 157, 102, 0.12)'
-                : '#202330',
-            },
-          ]}
-        >
-          {isGoal ? (
-            <Target size={16} color={expenseColors.accentGreen} />
-          ) : isTransfer ? (
-            <ArrowRightLeft size={16} color="#9DC6EB" />
-          ) : isDebtLend ? (
-            <HandCoins size={16} color={isSettled ? expenseColors.accentGreen : '#F48B8B'} />
-          ) : isDebtBorrow ? (
-            <HandCoins size={16} color={isSettled ? expenseColors.accentGreen : '#F4CD89'} />
-          ) : (
-            renderCategoryIcon(cat)
-          )}
-        </View>
-
-        {/* Center: Title & Subtitle Badge */}
-        <View style={styles.transactionCenter}>
-          <AppText style={styles.transactionTitle} numberOfLines={1} ellipsizeMode="tail">
-            {displayTitle}
-          </AppText>
-
-          {/* Badges / Flow details */}
-          <View style={styles.badgeRow}>
-            {isGoal ? (
-              <View style={styles.goalPill}>
-                <AppText style={styles.goalPillText} numberOfLines={1} ellipsizeMode="tail">
-                  {tx.type === 'vault_withdraw' ? 'GOAL WITHDRAWAL' : 'GOALS'}
-                </AppText>
-              </View>
-            ) : isTransfer ? (
-              <View style={styles.transferFlowPill}>
-                <AppText style={styles.transferFlowText} numberOfLines={1} ellipsizeMode="tail">
-                  {getAccountName(tx.accountId, tx.accountName).toUpperCase()} ➔ {getAccountName(tx.toAccountId, tx.toAccountName).toUpperCase()}
-                </AppText>
-              </View>
-            ) : isDebtLend ? (
-              <View
-                style={[
-                  styles.debtLentPill,
-                  isSettled && styles.settledPill,
-                ]}
-              >
-                <AppText
-                  style={[
-                    styles.debtLentText,
-                    isSettled && styles.settledPillText,
-                  ]}
-                  numberOfLines={1}
-                  ellipsizeMode="tail"
-                >
-                  {isSettled ? 'LENT · SETTLED' : 'LENT'}
-                </AppText>
-              </View>
-            ) : isDebtBorrow ? (
-              <View
-                style={[
-                  styles.debtBorrowPill,
-                  isSettled && styles.settledPill,
-                ]}
-              >
-                <AppText
-                  style={[
-                    styles.debtBorrowText,
-                    isSettled && styles.settledPillText,
-                  ]}
-                  numberOfLines={1}
-                  ellipsizeMode="tail"
-                >
-                  {isSettled ? 'BORROWED · SETTLED' : 'BORROWED'}
-                </AppText>
-              </View>
-            ) : isSplitReturn ? (
-              <View style={styles.splitReturnPill}>
-                <AppText style={styles.splitReturnPillText} numberOfLines={1} ellipsizeMode="tail">
-                  SPLIT RECOVERY
-                </AppText>
-              </View>
-            ) : isDebtRepayment ? (
-              <View style={tx.type === 'expense' ? styles.debtRepaidPill : styles.debtRecoveredPill}>
-                <AppText
-                  style={tx.type === 'expense' ? styles.debtRepaidPillText : styles.debtRecoveredPillText}
-                  numberOfLines={1}
-                  ellipsizeMode="tail"
-                >
-                  {tx.type === 'expense' ? 'DEBT REPAID' : 'DEBT RECOVERED'}
-                </AppText>
-              </View>
-            ) : (
-              <View style={styles.categoryPill}>
-                <AppText
-                  style={[styles.categoryPillText, { color: cat.color || expenseColors.accentPeach }]}
-                  numberOfLines={1}
-                  ellipsizeMode="tail"
-                >
-                  {cat.name.toUpperCase()}
-                </AppText>
-              </View>
-            )}
-
-            {/* Split Context Pill (e.g. DINNER / BARBEQUE NATION) */}
-            {displayContext && (
-              <View style={styles.splitContextPill}>
-                <AppText style={styles.splitContextPillText} numberOfLines={1} ellipsizeMode="tail">
-                  {displayContext}
-                </AppText>
-              </View>
-            )}
-
-            {/* Event / Trip Tag Badge */}
-            {tx.tag && (
-              <View style={styles.tripTagBadge}>
-                <AppText style={styles.tripTagBadgeText} numberOfLines={1} ellipsizeMode="tail">
-                  {tx.tag.toUpperCase()}
-                </AppText>
-              </View>
-            )}
-
-            {/* Split Bill Badge */}
-            {isSplit && (
-              <View style={[styles.splitPill, splitIsAllSettled && styles.splitSettledPill]}>
-                <AppText
-                  style={[styles.splitPillText, splitIsAllSettled && styles.splitSettledPillText]}
-                  numberOfLines={1}
-                >
-                  {splitIsAllSettled ? 'SPLIT · SETTLED' : 'SPLIT'}
-                </AppText>
-              </View>
-            )}
-
-            {/* Statistical Anomaly / Outlier Badge */}
-            {isOutlier && (
-              <View style={styles.outlierBadge}>
-                <AppText style={styles.outlierBadgeText} numberOfLines={1}>
-                  ⚠️ HIGH
-                </AppText>
-              </View>
-            )}
-
-            {/* Goal Pre-Funded Badge */}
-            {tx.type === 'expense' && (tx.vaultId || tx.excludeFromBudget || Boolean(tx.goalFundedAmount && tx.goalFundedAmount > 0)) && (
-              <View style={styles.goalFundedBadge}>
-                <Shield size={9} color="#8CD9C8" />
-                <AppText style={styles.goalFundedBadgeText} numberOfLines={1}>
-                  {tx.goalFundedAmount && tx.goalFundedAmount < tx.amount
-                    ? `GOAL: ${sym}${Math.round(tx.goalFundedAmount).toLocaleString('en-IN')}`
-                    : 'GOAL FUNDED'}
-                </AppText>
-              </View>
-            )}
-          </View>
-        </View>
-
-        {/* Right: Amount (Clean, right-aligned, dynamic colors) */}
-        <View style={styles.amountCol}>
-          <AppText
-            style={[
-              styles.transactionAmountText,
-              isGoal && (tx.type === 'vault_withdraw' ? styles.incomeAmount : styles.goalDepositAmount),
-              !isGoal && isDebtLend && (isSettled ? styles.settledAmount : styles.debtLendPendingAmount),
-              !isGoal && isDebtBorrow && (isSettled ? styles.settledAmount : styles.debtBorrowPendingAmount),
-              !isGoal && !isDebt && isExpense && styles.expenseAmount,
-              !isGoal && !isDebt && isIncome && styles.incomeAmount,
-              !isGoal && isTransfer && styles.transferAmount,
-            ]}
-            numberOfLines={1}
-          >
-            {amountDisplay}
-          </AppText>
-          {isSplit ? (
-            <View style={styles.splitSubAmtRow}>
-              <AppText style={styles.splitSubAmountText} numberOfLines={1} ellipsizeMode="tail">
-                {splitIsAllSettled ? 'Settled' : `Your: ${formatMoney(tx.split?.yourShare || 0, sym)}`}
-              </AppText>
-              <ChevronRight size={10} color="#7E8394" />
-            </View>
-          ) : (
-            <AppText style={styles.accountSubText} numberOfLines={1} ellipsizeMode="tail">
-              {getAccountName(tx.accountId, tx.accountName).toUpperCase()}
-            </AppText>
-          )}
-        </View>
-      </>
-    );
-
-    if (isSelectMode) {
-      return (
-        <TouchableOpacity
-          key={tx.id}
-          style={[styles.transactionRow, !isLast && styles.rowDivider, rowBgStyle]}
-          activeOpacity={0.7}
-          onPress={() => {
-            Haptics.selectionAsync().catch(() => {});
-            toggleSelectTransaction(tx.id);
-          }}
-        >
-          {rowInner}
-        </TouchableOpacity>
-      );
     }
-
-    const handleTxPress = () => {
-      if (isSelectMode) {
-        toggleSelectTransaction(tx.id);
-      } else {
-        Haptics.selectionAsync().catch(() => {});
-        router.push(`/transaction/${tx.id}`);
-      }
+    return {
+      displayedDateGroups: visible,
+      hiddenMonthsCount: Math.max(0, seenMonths.size - visibleMonthsCount),
     };
+  }, [dateGroups, hasActiveFilter, visibleMonthsCount]);
 
-    const rowContent = (
-      <View style={[styles.transactionRow, !isLast && styles.rowDivider, rowBgStyle]}>
-        {rowInner}
-      </View>
-    );
+  const handleOpenTxDetails = useCallback(
+    (txId: string) => {
+      router.push(`/transaction/${txId}`);
+    },
+    [router]
+  );
 
-    let touchStartTime = 0;
+  const handleEditTx = useCallback((tx: ExpenseTransaction) => {
+    setEditingTx(tx);
+  }, []);
 
-    const rowTouchable = Platform.OS === 'ios' ? (
-      <Pressable
-        style={({ pressed }) => [
-          styles.transactionRow,
-          !isLast && styles.rowDivider,
-          rowBgStyle,
-          pressed && { opacity: 0.75 },
-        ]}
-        onPressIn={() => {
-          touchStartTime = Date.now();
-        }}
-        onPress={() => {
-          if (Date.now() - touchStartTime > 280) return;
-          handleTxPress();
-        }}
-      >
-        {rowInner}
-      </Pressable>
-    ) : rowContent;
-
-    return (
-      <NativeLiquidMenu
-        key={tx.id}
-        title={(tx.note || (isTransfer ? 'Account Transfer' : cat.name)).toUpperCase()}
-        actions={txActions}
-        shouldOpenOnLongPress={true}
-        onPress={handleTxPress}
-        onSelect={(actionId) => {
-          if (actionId === 'details') {
-            Haptics.selectionAsync().catch(() => {});
-            router.push(`/transaction/${tx.id}`);
-          } else if (actionId === 'edit') {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-            setEditingTx(tx);
-          } else if (actionId === 'copy') {
-            const copyText = `${(tx.note || cat.name).toUpperCase()}: ${amountDisplay} (${formattedDate.toUpperCase()})`;
-            Clipboard.setStringAsync(copyText).catch(() => {});
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-          } else if (actionId === 'select') {
-            handleToggleSelectMode();
-            toggleSelectTransaction(tx.id);
-          } else if (actionId === 'delete') {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
-            Alert.alert('Delete transaction?', 'This removes it and updates your account balance.', [
-              { text: 'Cancel', style: 'cancel' },
-              { text: 'Delete', style: 'destructive', onPress: () => removeTransactions([tx.id]) },
-            ]);
-          }
-        }}
-        style={{ width: '100%' }}
-      >
-        {rowTouchable}
-      </NativeLiquidMenu>
-    );
-  };
-
-  const renderFolderItem = (
-    folderKey: string,
-    folderName: string,
-    folderEmoji: string,
-    folderTxs: ExpenseTransaction[],
-    folderTotal: number,
-    isLast: boolean
-  ) => {
-    const isAllSelected = folderTxs.length > 0 && folderTxs.every((t) => selectedTransactionIds.includes(t.id));
-    const isSomeSelected = folderTxs.some((t) => selectedTransactionIds.includes(t.id));
-
-    const folderActions: MenuAction[] = [
-      {
-        id: 'details',
-        title: 'Open Folder',
-        image: 'folder.fill' as any,
-      },
-      {
-        id: 'copy',
-        title: 'Copy Summary',
-        image: 'doc.on.doc' as any,
-      },
-      {
-        id: 'select',
-        title: isAllSelected ? 'Deselect All Items' : 'Select All Items',
-        image: 'checkmark.circle' as any,
-      },
-      {
-        id: 'dissolve',
-        title: 'Dissolve Folder (Keep Items)',
-        image: 'folder.badge.minus' as any,
-      },
-      {
-        id: 'delete',
-        title: 'Delete Folder & All Items',
-        image: 'trash' as any,
-        attributes: { destructive: true },
-      },
-    ];
-
-    const folderRowInner = (
-      <>
-        {/* Selection Checkbox */}
-        {isSelectMode && (
-          <TouchableOpacity
-            style={styles.checkboxTouchTarget}
-            onPress={() => {
-              Haptics.selectionAsync().catch(() => {});
-              folderTxs.forEach((t) => {
-                if (isAllSelected) {
-                  if (selectedTransactionIds.includes(t.id)) {
-                    toggleSelectTransaction(t.id);
-                  }
-                } else {
-                  if (!selectedTransactionIds.includes(t.id)) {
-                    toggleSelectTransaction(t.id);
-                  }
-                }
-              });
-            }}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-          >
-            {isAllSelected ? (
-              <View style={styles.radioSelected}>
-                <Check size={12} color="#0D0E12" strokeWidth={3.5} />
-              </View>
-            ) : (
-              <View style={styles.radioUnselected} />
-            )}
-          </TouchableOpacity>
-        )}
-
-        {/* Folder Icon Circle */}
-        <View style={styles.folderIconCircle}>
-          <AppText style={{ fontSize: 16 }}>{folderEmoji || '📁'}</AppText>
-        </View>
-
-        {/* Center Info */}
-        <View style={styles.folderInfoCol}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}>
-            <AppText style={[styles.folderTitleText, { flexShrink: 1 }]} numberOfLines={1}>
-              {folderName.toUpperCase()}
-            </AppText>
-            <View style={[styles.tripFolderPill, { flexShrink: 0 }]}>
-              <AppText style={styles.tripFolderPillText}>TRIP FOLDER</AppText>
-            </View>
-          </View>
-          <AppText style={styles.folderSubText} numberOfLines={1}>
-            {folderTxs.length} ITEM{folderTxs.length !== 1 ? 'S' : ''} • TAP TO VIEW FOLDER
-          </AppText>
-        </View>
-
-        {/* Right Amount & Push Chevron */}
-        <View style={styles.folderRightCol}>
-          <AppText style={styles.folderTotalText} numberOfLines={1}>
-            -{sym}{folderTotal.toLocaleString('en-IN')}
-          </AppText>
-          <ChevronRight size={15} color="#7E8394" />
-        </View>
-      </>
-    );
-
-    if (isSelectMode) {
-      return (
-        <TouchableOpacity
-          key={folderKey}
-          style={[styles.folderRowContainer, !isLast && styles.rowDivider]}
-          activeOpacity={0.7}
-          onPress={() => {
-            Haptics.selectionAsync().catch(() => {});
-            folderTxs.forEach((t) => {
-              if (isAllSelected) {
-                if (selectedTransactionIds.includes(t.id)) {
-                  toggleSelectTransaction(t.id);
-                }
-              } else {
-                if (!selectedTransactionIds.includes(t.id)) {
-                  toggleSelectTransaction(t.id);
-                }
-              }
-            });
-          }}
-        >
-          {folderRowInner}
-        </TouchableOpacity>
-      );
-    }
-
-    const handleFolderPress = () => {
-      if (isSelectMode) {
-        folderTxs.forEach((t) => {
-          if (!selectedTransactionIds.includes(t.id)) {
-            toggleSelectTransaction(t.id);
-          }
-        });
-      } else {
-        Haptics.selectionAsync().catch(() => {});
-        router.push({
-          pathname: '/folder/[id]',
-          params: {
-            id: folderKey,
-            name: folderName,
-            emoji: folderEmoji,
-          },
-        });
+  const handleEnterSelectWithTx = useCallback(
+    (txId: string) => {
+      setIsSelectMode(true);
+      if (!selectedIdSet.has(txId)) {
+        toggleSelectTransaction(txId);
       }
-    };
+    },
+    [selectedIdSet, toggleSelectTransaction]
+  );
 
-    const folderContent = (
-      <View style={[styles.folderRowContainer, !isLast && styles.rowDivider]}>
-        {folderRowInner}
-      </View>
-    );
+  const handleDeleteTx = useCallback(
+    (txId: string) => {
+      Alert.alert('Delete transaction?', 'This removes it and updates your account balance.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => removeTransactions([txId]) },
+      ]);
+    },
+    [removeTransactions]
+  );
 
-    let folderTouchStartTime = 0;
+  const handleOpenFolder = useCallback(
+    (folderKey: string, folderName: string, folderEmoji: string) => {
+      router.push({
+        pathname: '/folder/[id]',
+        params: {
+          id: folderKey,
+          name: folderName,
+          emoji: folderEmoji,
+        },
+      });
+    },
+    [router]
+  );
 
-    const folderTouchable = Platform.OS === 'ios' ? (
-      <Pressable
-        style={({ pressed }) => [
-          styles.folderRowContainer,
-          !isLast && styles.rowDivider,
-          pressed && { opacity: 0.75 },
-        ]}
-        onPressIn={() => {
-          folderTouchStartTime = Date.now();
-        }}
-        onPress={() => {
-          if (Date.now() - folderTouchStartTime > 280) return;
-          handleFolderPress();
-        }}
-      >
-        {folderRowInner}
-      </Pressable>
-    ) : folderContent;
+  const handleToggleSelectFolder = useCallback(
+    (txIds: string[], isAllSelected: boolean) => {
+      for (const id of txIds) {
+        if (isAllSelected) {
+          if (selectedIdSet.has(id)) toggleSelectTransaction(id);
+        } else {
+          if (!selectedIdSet.has(id)) toggleSelectTransaction(id);
+        }
+      }
+    },
+    [selectedIdSet, toggleSelectTransaction]
+  );
 
-    return (
-      <NativeLiquidMenu
-        key={folderKey}
-        title={`${folderEmoji || '📁'} ${folderName.toUpperCase()}`}
-        actions={folderActions}
-        shouldOpenOnLongPress={true}
-        onPress={handleFolderPress}
-        onSelect={(actionId) => {
-          if (actionId === 'details') {
-            Haptics.selectionAsync().catch(() => {});
-            router.push({
-              pathname: '/folder/[id]',
-              params: {
-                id: folderKey,
-                name: folderName,
-                emoji: folderEmoji,
-              },
-            });
-          } else if (actionId === 'copy') {
-            const copyText = `${folderEmoji || '📁'} ${folderName.toUpperCase()}: -${sym}${folderTotal.toLocaleString('en-IN')} (${folderTxs.length} items)`;
-            Clipboard.setStringAsync(copyText).catch(() => {});
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-          } else if (actionId === 'select') {
-            handleToggleSelectMode();
-            folderTxs.forEach((t) => {
-              if (!selectedTransactionIds.includes(t.id)) {
-                toggleSelectTransaction(t.id);
-              }
-            });
-          } else if (actionId === 'dissolve') {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-            deleteEventFolder(folderKey);
-          } else if (actionId === 'delete') {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
-            Alert.alert(
-              'Delete folder and its transactions?',
-              `${folderTxs.length} transaction${folderTxs.length === 1 ? '' : 's'} in this folder will be deleted too. Use "Dissolve" to keep them.`,
-              [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                  text: 'Delete all',
-                  style: 'destructive',
-                  onPress: () => {
-                    removeTransactions(folderTxs.map((t) => t.id));
-                    deleteEventFolder(folderKey);
-                  },
-                },
-              ]
-            );
-          }
-        }}
-        style={{ width: '100%' }}
-      >
-        {folderTouchable}
-      </NativeLiquidMenu>
-    );
-  };
+  const handleEnterSelectWithFolder = useCallback(
+    (txIds: string[]) => {
+      setIsSelectMode(true);
+      for (const id of txIds) {
+        if (!selectedIdSet.has(id)) toggleSelectTransaction(id);
+      }
+    },
+    [selectedIdSet, toggleSelectTransaction]
+  );
+
+  const handleDeleteFolderAndTxs = useCallback(
+    (folderKey: string, txIds: string[]) => {
+      removeTransactions(txIds);
+      deleteEventFolder(folderKey);
+    },
+    [removeTransactions, deleteEventFolder]
+  );
+
+  const keyExtractor = useCallback((item: LedgerDateGroup) => item.dateKey, []);
 
   const renderDateGroupItem = useCallback(
     ({ item }: { item: LedgerDateGroup }) => (
-      <View key={item.dateKey} style={styles.dateGroupContainer}>
+      <View style={styles.dateGroupContainer}>
         {/* Month Banner at top of each month */}
         {item.isFirstInMonth && item.monthStats && (
           <View style={styles.monthHeaderCard}>
@@ -1408,14 +1495,14 @@ export const ExpenseLedger: React.FC = () => {
             </View>
             <View style={styles.monthHeaderRight}>
               <View style={styles.monthStatPillSpent}>
-                <AppText style={styles.monthStatLabelSpent}>Spent</AppText>
+                <AppText style={styles.monthStatLabelSpent}>SPENT</AppText>
                 <AppText style={styles.monthStatValueSpent}>
                   {sym}{item.monthStats.totalSpent.toLocaleString('en-IN')}
                 </AppText>
               </View>
               {item.monthStats.totalSalary > 0 && (
                 <View style={styles.monthStatPillIncome}>
-                  <AppText style={styles.monthStatLabelIncome}>Salary</AppText>
+                  <AppText style={styles.monthStatLabelIncome}>SALARY</AppText>
                   <AppText style={styles.monthStatValueIncome}>
                     {sym}{item.monthStats.totalSalary.toLocaleString('en-IN')}
                   </AppText>
@@ -1437,23 +1524,90 @@ export const ExpenseLedger: React.FC = () => {
           {item.items.map((subItem, idx) => {
             const isLast = idx === item.items.length - 1;
             if (subItem.type === 'folder' && subItem.folderKey && subItem.folderTxs) {
-              return renderFolderItem(
-                subItem.folderKey,
-                subItem.folderName || 'Event',
-                subItem.folderEmoji || '🌴',
-                subItem.folderTxs,
-                subItem.folderTotal || 0,
-                isLast
+              const isAllSelected =
+                isSelectMode &&
+                subItem.folderTxs.length > 0 &&
+                subItem.folderTxs.every((t) => selectedIdSet.has(t.id));
+              return (
+                <LedgerFolderRow
+                  key={subItem.folderKey}
+                  folderKey={subItem.folderKey}
+                  folderName={subItem.folderName || 'Event'}
+                  folderEmoji={subItem.folderEmoji || '🌴'}
+                  folderTxs={subItem.folderTxs}
+                  folderTotal={subItem.folderTotal || 0}
+                  isLast={isLast}
+                  isSelectMode={isSelectMode}
+                  isAllSelected={isAllSelected}
+                  sym={sym}
+                  onOpenFolder={handleOpenFolder}
+                  onToggleSelectFolder={handleToggleSelectFolder}
+                  onEnterSelectWithFolder={handleEnterSelectWithFolder}
+                  onDissolveFolder={deleteEventFolder}
+                  onDeleteFolderAndTxs={handleDeleteFolderAndTxs}
+                />
               );
             } else if (subItem.tx) {
-              return renderTransactionItem(subItem.tx, isLast);
+              const tx = subItem.tx;
+              const cat = getCategoryObj(tx.categoryId, tx.type);
+              const catStats = categoryAverages[tx.categoryId];
+              const effectivePersonalAmt = tx.split ? (tx.split.yourShare ?? tx.amount) : tx.amount;
+              const isOutlier = Boolean(
+                tx.type === 'expense' &&
+                  !tx.excludeFromBudget &&
+                  !tx.vaultId &&
+                  !tx.goalFundedAmount &&
+                  catStats &&
+                  catStats.stdDev > 25 &&
+                  effectivePersonalAmt > catStats.avg + 1.8 * catStats.stdDev
+              );
+              return (
+                <LedgerTransactionRow
+                  key={tx.id}
+                  tx={tx}
+                  cat={cat}
+                  fromAccountLabel={getAccountName(tx.accountId, tx.accountName)}
+                  toAccountLabel={getAccountName(tx.toAccountId, tx.toAccountName)}
+                  vaultObj={tx.vaultId ? vaultById.get(tx.vaultId) || null : null}
+                  isLast={isLast}
+                  isSelectMode={isSelectMode}
+                  isSelected={isSelectMode && selectedIdSet.has(tx.id)}
+                  isOutlier={isOutlier}
+                  sym={sym}
+                  formatAmount={formatAmount}
+                  onOpenDetails={handleOpenTxDetails}
+                  onToggleSelect={toggleSelectTransaction}
+                  onEdit={handleEditTx}
+                  onEnterSelectWithTx={handleEnterSelectWithTx}
+                  onDelete={handleDeleteTx}
+                />
+              );
             }
             return null;
           })}
         </View>
       </View>
     ),
-    [renderFolderItem, renderTransactionItem, sym]
+    [
+      sym,
+      isSelectMode,
+      selectedIdSet,
+      getCategoryObj,
+      getAccountName,
+      vaultById,
+      categoryAverages,
+      formatAmount,
+      handleOpenTxDetails,
+      toggleSelectTransaction,
+      handleEditTx,
+      handleEnterSelectWithTx,
+      handleDeleteTx,
+      handleOpenFolder,
+      handleToggleSelectFolder,
+      handleEnterSelectWithFolder,
+      deleteEventFolder,
+      handleDeleteFolderAndTxs,
+    ]
   );
 
   const renderEmptyList = useMemo(
@@ -1475,7 +1629,7 @@ export const ExpenseLedger: React.FC = () => {
             style={styles.clearSearchBtn}
             onPress={() => {
               Haptics.selectionAsync().catch(() => {});
-              setSmartSearchQuery('');
+              handleClearSearch();
             }}
             activeOpacity={0.8}
           >
@@ -1519,22 +1673,7 @@ export const ExpenseLedger: React.FC = () => {
       {/* ── FIXED TOP SECTION (Header, Smart Search, Bank Filters, Receivables Summary) ── */}
       <View style={styles.fixedTopSection}>
         {/* Top Header Row */}
-        <Animated.View
-          style={[
-            styles.headerRow,
-            {
-              opacity: animHeader,
-              transform: [
-                {
-                  translateY: animHeader.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [14, 0],
-                  }),
-                },
-              ],
-            },
-          ]}
-        >
+        <View style={styles.headerRow}>
           <TouchableOpacity
             onPress={handleToggleSelectMode}
             activeOpacity={0.7}
@@ -1562,106 +1701,30 @@ export const ExpenseLedger: React.FC = () => {
                 setIsReviewModalVisible(true);
               }}
             >
-              <Smartphone size={12} color={expenseColors.accentPeach} />
+              <Smartphone size={12} color={expenseColors.accentPeach} strokeWidth={1.75} />
               <AppText style={styles.headerAlertText}>
-                {pendingTransactions.length} NEW
+                {pendingTransactions.length} new
               </AppText>
             </TouchableOpacity>
           ) : (
             <View style={styles.headerRightSpacer} />
           )}
-        </Animated.View>
+        </View>
 
-        {/* Smart Search Card */}
-        <Animated.View
-          style={[
-            styles.smartSearchCard,
-            {
-              opacity: animSearch,
-              transform: [
-                {
-                  translateY: animSearch.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [16, 0],
-                  }),
-                },
-              ],
-            },
-          ]}
-        >
-          {!isSearchActive && (
-            <View style={styles.smartSearchHeadingRow}>
-              <View style={styles.headingTitleLeft}>
-                <Sparkles size={14} color={expenseColors.accentPeach} />
-                <AppText style={styles.smartSearchHeading}>SMART SEARCH</AppText>
-              </View>
-            </View>
-          )}
+        {/* Smart Search Card (Isolated memoized component so 4s placeholder timer never re-renders FlatList) */}
+        <RotatingSearchBox
+          value={searchDraft}
+          isFocused={isSearchFocused}
+          inputRef={searchInputRef}
+          onChangeText={handleSearchChange}
+          onClear={handleClearSearch}
+          onFocus={handleFocusSearch}
+          onBlur={handleBlurSearch}
+          onSubmit={handleSubmitSearch}
+          onDone={handleDoneSearch}
+        />
 
-          {/* Search Input Box */}
-          <View style={[styles.inputContainer, isSearchFocused && styles.inputContainerFocused]}>
-            <Search size={15} color={isSearchFocused ? expenseColors.accentPeach : '#6C7082'} style={{ marginRight: 8 }} />
-            <TextInput
-              ref={searchInputRef}
-              style={styles.searchInput}
-              placeholder={ROTATING_SEARCH_PLACEHOLDERS[placeholderIndex]}
-              placeholderTextColor="#555866"
-              value={smartSearchQuery}
-              onFocus={() => setIsSearchFocused(true)}
-              onBlur={() => setIsSearchFocused(false)}
-              onChangeText={(text) => {
-                if (text.length === 1 && smartSearchQuery.length === 0) {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                  triggerSpringAnimation();
-                } else if (text.length === 0 && smartSearchQuery.length > 0) {
-                  triggerSpringAnimation();
-                }
-                setSmartSearchQuery(text);
-              }}
-              autoCorrect={false}
-              returnKeyType="done"
-              blurOnSubmit={true}
-              onSubmitEditing={() => {
-                Keyboard.dismiss();
-                setIsSearchFocused(false);
-              }}
-            />
-            {smartSearchQuery.length > 0 && (
-              <TouchableOpacity
-                onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                  triggerSpringAnimation();
-                  setSmartSearchQuery('');
-                  setIsAiCardExpanded(false);
-                }}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                style={styles.clearBtn}
-              >
-                <X size={15} color={expenseColors.textSubtle} />
-              </TouchableOpacity>
-            )}
-            {isSearchFocused ? (
-              <TouchableOpacity
-                onPress={() => {
-                  Haptics.selectionAsync().catch(() => {});
-                  Keyboard.dismiss();
-                  searchInputRef.current?.blur();
-                  setIsSearchFocused(false);
-                }}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                style={styles.doneDismissBtn}
-              >
-                <AppText style={styles.doneDismissText}>Done</AppText>
-              </TouchableOpacity>
-            ) : smartSearchQuery.length === 0 ? (
-              <View style={styles.micBadge}>
-                <Mic size={15} color="#555866" />
-              </View>
-            ) : null}
-          </View>
-        </Animated.View>
-
-        {/* On-Device AI Insight (Ultra-Compact 38px Frosted Glass Pill in Search Focus Mode) */}
+        {/* Compact Search Summary Bar */}
         {aiResult && isSearchActive && (
           <View style={styles.aiResultWrapper}>
             <TouchableOpacity
@@ -1672,22 +1735,21 @@ export const ExpenseLedger: React.FC = () => {
               activeOpacity={0.8}
               onPress={() => {
                 Haptics.selectionAsync().catch(() => {});
-                triggerSpringAnimation();
                 setIsAiCardExpanded((prev) => !prev);
               }}
             >
               <View style={styles.aiCompactLeft}>
                 <View style={styles.aiSparkleIconBox}>
-                  <Sparkles size={11} color="#EBB29A" />
+                  <BarChart2 size={12} color={expenseColors.accentPeach} strokeWidth={1.75} />
                 </View>
                 <AppText style={styles.aiCompactSummaryText} numberOfLines={1}>
                   {aiResult.metrics.find((m) => m.label === 'NET DUE' || m.label === 'NET PAYABLE') ? (
-                    `${aiResult.detectedCriteria.friendName ? `${aiResult.detectedCriteria.friendName} • ` : ''}${aiResult.metrics.find((m) => m.label === 'NET DUE' || m.label === 'NET PAYABLE')?.sublabel} (${aiResult.metrics.find((m) => m.label === 'NET DUE' || m.label === 'NET PAYABLE')?.value})`
+                    `${aiResult.detectedCriteria.friendName ? `${aiResult.detectedCriteria.friendName} · ` : ''}${aiResult.metrics.find((m) => m.label === 'NET DUE' || m.label === 'NET PAYABLE')?.sublabel} (${aiResult.metrics.find((m) => m.label === 'NET DUE' || m.label === 'NET PAYABLE')?.value})`
                   ) : (
                     <>
                       {aiResult.matchedTransactions.length} {aiResult.matchedTransactions.length === 1 ? 'match' : 'matches'}
-                      {aiResult.metrics.find((m) => m.label === 'TOTAL') ? ` • Total ${aiResult.metrics.find((m) => m.label === 'TOTAL')?.value}` : ''}
-                      {aiResult.metrics.find((m) => m.label === 'AVG') ? ` • Avg ${aiResult.metrics.find((m) => m.label === 'AVG')?.value}` : ''}
+                      {aiResult.metrics.find((m) => m.label === 'TOTAL') ? ` · Total ${aiResult.metrics.find((m) => m.label === 'TOTAL')?.value}` : ''}
+                      {aiResult.metrics.find((m) => m.label === 'AVG') ? ` · Avg ${aiResult.metrics.find((m) => m.label === 'AVG')?.value}` : ''}
                     </>
                   )}
                 </AppText>
@@ -1698,7 +1760,7 @@ export const ExpenseLedger: React.FC = () => {
                 </AppText>
                 <ChevronDown
                   size={12}
-                  color="#EBB29A"
+                  color={expenseColors.accentPeach}
                   style={{
                     transform: [{ rotate: isAiCardExpanded ? '180deg' : '0deg' }],
                   }}
@@ -1706,17 +1768,9 @@ export const ExpenseLedger: React.FC = () => {
               </View>
             </TouchableOpacity>
 
-            {/* Expanded Detailed Breakdown (Shown when user taps 'Details') */}
+            {/* Expanded Summary Breakdown (50/50 Metric Tiles) */}
             {isAiCardExpanded && (
               <View style={styles.aiExpandedDetailCard}>
-                <View style={styles.aiInsightTopRow}>
-                  <View style={styles.aiInsightBadge}>
-                    <Sparkles size={11} color="#EBB29A" />
-                    <AppText style={styles.aiInsightBadgeText}>AI INSIGHT</AppText>
-                  </View>
-                  <AppText style={styles.aiEngineSubtext}>{deviceAiInfo.chip}</AppText>
-                </View>
-
                 {/* Detected Criteria Tags */}
                 {aiResult.detectedCriteria.filterTags && aiResult.detectedCriteria.filterTags.length > 0 && (
                   <View style={styles.detectedTagsRow}>
@@ -1733,8 +1787,16 @@ export const ExpenseLedger: React.FC = () => {
                 {aiResult.metrics.length > 0 && (
                   <View style={styles.aiMetricsRow}>
                     {aiResult.metrics.map((m) => (
-                      <View key={m.label} style={styles.metricPill}>
-                        <AppText style={styles.metricLabel}>{m.label}</AppText>
+                      <View
+                        key={m.label}
+                        style={[
+                          styles.metricPill,
+                          aiResult.metrics.length === 1 && { flexBasis: '100%' },
+                        ]}
+                      >
+                        <AppText style={styles.metricLabel}>
+                          {m.label.charAt(0) + m.label.slice(1).toLowerCase()}
+                        </AppText>
                         <AppText style={styles.metricValue}>{m.value}</AppText>
                       </View>
                     ))}
@@ -1747,19 +1809,7 @@ export const ExpenseLedger: React.FC = () => {
 
         {/* Account Filters Row (All, HDFC, Slice, Cash...) - Only in Browse Mode */}
         {!isSearchActive && (
-          <Animated.View
-            style={{
-              opacity: animFilters,
-              transform: [
-                {
-                  translateY: animFilters.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [14, 0],
-                  }),
-                },
-              ],
-            }}
-          >
+          <View>
             <ScrollView
               ref={accountFilterScrollRef}
               horizontal
@@ -1787,7 +1837,6 @@ export const ExpenseLedger: React.FC = () => {
                       Keyboard.dismiss();
                       setIsSearchFocused(false);
                       Haptics.selectionAsync().catch(() => {});
-                      triggerSpringAnimation();
                       if (isActive && filterName !== 'All') {
                         setActiveAccountFilter('All');
                       } else {
@@ -1807,7 +1856,7 @@ export const ExpenseLedger: React.FC = () => {
                 );
               })}
             </ScrollView>
-          </Animated.View>
+          </View>
         )}
 
         {/* Compact Category Filter Dropdown & Pending Dues Shortcut - Only in Browse Mode */}
@@ -1819,7 +1868,6 @@ export const ExpenseLedger: React.FC = () => {
                 actions={categoryFilterDropdownActions}
                 onSelect={(catId) => {
                   Haptics.selectionAsync().catch(() => {});
-                  triggerSpringAnimation();
                   setSelectedCategoryFilter(catId);
                 }}
                 style={{ alignSelf: 'flex-start' }}
@@ -1835,7 +1883,7 @@ export const ExpenseLedger: React.FC = () => {
                       numberOfLines={1}
                     >
                       {selectedCategoryFilter === 'All'
-                        ? 'All Categories'
+                        ? 'All categories'
                         : getCategoryObj(selectedCategoryFilter)?.name || 'Category'}
                     </AppText>
                   </View>
@@ -1849,12 +1897,11 @@ export const ExpenseLedger: React.FC = () => {
                   activeOpacity={0.7}
                   onPress={() => {
                     Haptics.selectionAsync().catch(() => {});
-                    triggerSpringAnimation();
                     setSelectedCategoryFilter('All');
                   }}
                 >
                   <AppText style={styles.clearCategoryPillText}>Reset</AppText>
-                  <X size={11} color="#FF9D66" />
+                  <X size={11} color={expenseColors.accentPeach} />
                 </TouchableOpacity>
               )}
             </View>
@@ -1871,9 +1918,9 @@ export const ExpenseLedger: React.FC = () => {
                   router.push('/receivables');
                 }}
               >
-                <HandCoins size={12} color={expenseColors.accentPeach} />
+                <HandCoins size={12} color={expenseColors.accentPeach} strokeWidth={1.75} />
                 <AppText style={styles.pendingDebtShortcutText}>
-                  {pendingLentList.length + pendingBorrowList.length} Due
+                  {pendingDebtsCount} due
                 </AppText>
                 <ChevronRight size={11} color={expenseColors.accentPeach} />
               </TouchableOpacity>
@@ -1881,54 +1928,32 @@ export const ExpenseLedger: React.FC = () => {
           </View>
         )}
 
-        {/* Prominent Active Account Filter Banner */}
-        {/* {activeAccountFilter !== 'All' && (
-          <View style={styles.activeAccountFilterBanner}>
-            <View style={styles.activeAccountFilterLeft}>
-              <Building2 size={13} color="#FF9D66" />
-              <AppText style={styles.activeAccountFilterText} numberOfLines={1}>
-                Filtered: <AppText style={styles.activeAccountFilterHighlight}>{activeAccountFilter}</AppText> ({filteredTxs.length} txn{filteredTxs.length !== 1 ? 's' : ''})
-              </AppText>
-            </View>
-            <TouchableOpacity
-              style={styles.clearAccountFilterBtn}
-              activeOpacity={0.7}
-              onPress={() => {
-                Haptics.selectionAsync().catch(() => {});
-                triggerSpringAnimation();
-                setActiveAccountFilter('All');
-              }}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <AppText style={styles.clearAccountFilterBtnText}>Show All</AppText>
-              <X size={11} color="#FF9D66" />
-            </TouchableOpacity>
-          </View>
-        )} */}
-
       </View>
 
       {/* ── VIRTUALIZED INDEPENDENT SCROLLABLE TRANSACTIONS LIST ── */}
-      <Animated.View
-        style={{
-          flex: 1,
-          opacity: animList,
-          transform: [
-            {
-              translateY: animList.interpolate({
-                inputRange: [0, 1],
-                outputRange: [16, 0],
-              }),
-            },
-          ],
-        }}
-      >
+      <View style={{ flex: 1 }}>
         <FlatList
           ref={scrollRef}
-          data={dateGroups}
-          keyExtractor={(item) => item.dateKey}
+          data={displayedDateGroups}
+          keyExtractor={keyExtractor}
           renderItem={renderDateGroupItem}
           ListEmptyComponent={renderEmptyList}
+          ListFooterComponent={
+            hiddenMonthsCount > 0 ? (
+              <TouchableOpacity
+                style={styles.loadMoreMonthsBtn}
+                activeOpacity={0.75}
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  setVisibleMonthsCount((prev) => prev + 3);
+                }}
+              >
+                <AppText style={styles.loadMoreMonthsText}>
+                  Show older months ({hiddenMonthsCount} more)
+                </AppText>
+              </TouchableOpacity>
+            ) : undefined
+          }
           style={styles.transactionsScroll}
           contentContainerStyle={[
             styles.transactionsScrollContent,
@@ -1944,12 +1969,13 @@ export const ExpenseLedger: React.FC = () => {
             setIsSearchFocused(false);
           }}
           showsVerticalScrollIndicator={false}
-          initialNumToRender={6}
-          maxToRenderPerBatch={8}
-          windowSize={7}
+          initialNumToRender={5}
+          maxToRenderPerBatch={5}
+          updateCellsBatchingPeriod={32}
+          windowSize={5}
           removeClippedSubviews={Platform.OS === 'android'}
         />
-      </Animated.View>
+      </View>
 
       {/* ── FIXED BOTTOM ACTION BAR IN SELECTION MODE ── */}
       {isSelectMode && (
@@ -2077,18 +2103,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: 'rgba(248, 177, 149, 0.16)',
+    backgroundColor: '#171920',
     borderWidth: 1,
-    borderColor: 'rgba(248, 177, 149, 0.3)',
-    paddingHorizontal: 8,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 12,
+    borderRadius: 10,
   },
   headerAlertText: {
     color: expenseColors.accentPeach,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.5,
+    fontSize: 11,
+    fontWeight: '600',
   },
   screenContainer: {
     flex: 1,
@@ -2108,19 +2133,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     paddingTop: 8,
-    paddingBottom: 16,
+    paddingBottom: 18,
   },
   headerTextBtn: {
     minWidth: 60,
     justifyContent: 'center',
   },
   headerTextBtnLabel: {
-    color: '#FF9D66',
-    fontSize: 16,
-    fontWeight: '600',
-    letterSpacing: 0.2,
+    color: expenseColors.accentPeach,
+    fontSize: 15,
+    fontWeight: '500',
   },
   titleContainer: {
     flexDirection: 'row',
@@ -2128,64 +2152,44 @@ const styles = StyleSheet.create({
   },
   titleThe: {
     color: expenseColors.textPrimary,
-    fontSize: 22,
-    lineHeight: 26,
+    fontSize: 24,
+    lineHeight: 30,
     fontStyle: 'italic',
     fontFamily: Platform.select({ ios: 'Georgia', android: 'serif', default: 'serif' }),
+    letterSpacing: 0.5,
   },
   titleLedger: {
     color: expenseColors.textPrimary,
-    fontSize: 22,
-    lineHeight: 26,
+    fontSize: 24,
+    lineHeight: 30,
     fontWeight: '800',
-    letterSpacing: 1.0,
+    letterSpacing: 1.5,
   },
   headerRightSpacer: {
     minWidth: 60,
   },
   smartSearchCard: {
-    backgroundColor: expenseColors.bgCard,
-    borderRadius: 20,
-    padding: 16,
     marginHorizontal: 16,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
-  },
-  smartSearchHeadingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
     marginBottom: 12,
   },
-  headingTitleLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  smartSearchHeading: {
-    color: expenseColors.textPrimary,
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-  },
   inputContainer: {
-    backgroundColor: '#1E212B',
+    backgroundColor: '#171920',
     borderRadius: 12,
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    height: 44,
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   inputContainerFocused: {
-    borderColor: 'rgba(235, 178, 154, 0.45)',
-    backgroundColor: '#222532',
+    borderColor: 'rgba(248, 177, 149, 0.4)',
+    backgroundColor: '#1B1E27',
   },
   searchInput: {
     flex: 1,
     color: expenseColors.textPrimary,
-    fontSize: 13,
+    fontSize: 14,
     padding: 0,
   },
   clearBtn: {
@@ -2193,19 +2197,16 @@ const styles = StyleSheet.create({
     marginRight: 4,
   },
   doneDismissBtn: {
-    backgroundColor: 'rgba(235, 178, 154, 0.15)',
+    backgroundColor: 'rgba(248, 177, 149, 0.14)',
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 5,
     borderRadius: 8,
     marginLeft: 4,
   },
   doneDismissText: {
     color: expenseColors.accentPeach,
     fontSize: 12,
-    fontWeight: '800',
-  },
-  micBadge: {
-    padding: 4,
+    fontWeight: '600',
   },
   presetsWrapper: {
     marginBottom: 10,
@@ -2248,44 +2249,45 @@ const styles = StyleSheet.create({
   },
   aiResultWrapper: {
     marginHorizontal: 16,
-    marginBottom: 8,
+    marginBottom: 10,
   },
   aiCompactPill: {
-    backgroundColor: 'rgba(235, 178, 154, 0.09)',
+    backgroundColor: '#171920',
     borderWidth: 1,
-    borderColor: 'rgba(235, 178, 154, 0.28)',
-    borderRadius: 14,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 12,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 9,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
   aiCompactPillExpanded: {
-    borderBottomLeftRadius: 6,
-    borderBottomRightRadius: 6,
-    borderColor: 'rgba(235, 178, 154, 0.4)',
-    backgroundColor: 'rgba(235, 178, 154, 0.14)',
+    borderBottomLeftRadius: 4,
+    borderBottomRightRadius: 4,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    backgroundColor: '#1B1E27',
   },
   aiCompactLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
+    gap: 8,
     flex: 1,
     marginRight: 8,
   },
   aiSparkleIconBox: {
-    width: 20,
-    height: 20,
+    width: 22,
+    height: 22,
     borderRadius: 6,
-    backgroundColor: 'rgba(235, 178, 154, 0.18)',
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   aiCompactSummaryText: {
-    color: '#F4E5DF',
+    color: '#EDEDED',
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
     flex: 1,
   },
   aiCompactRight: {
@@ -2295,18 +2297,18 @@ const styles = StyleSheet.create({
   },
   aiCompactDetailsBtnText: {
     color: expenseColors.accentPeach,
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: 12,
+    fontWeight: '600',
   },
   aiExpandedDetailCard: {
-    backgroundColor: 'rgba(235, 178, 154, 0.06)',
+    backgroundColor: '#171920',
     borderWidth: 1,
     borderTopWidth: 0,
-    borderColor: 'rgba(235, 178, 154, 0.25)',
-    borderBottomLeftRadius: 16,
-    borderBottomRightRadius: 16,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderBottomLeftRadius: 14,
+    borderBottomRightRadius: 14,
     padding: 14,
-    paddingTop: 10,
+    paddingTop: 12,
   },
   aiInsightCard: {
     backgroundColor: 'rgba(235, 178, 154, 0.08)',
@@ -2344,10 +2346,10 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   aiAnswerText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    lineHeight: 20,
-    fontWeight: '600',
+    color: '#EDEDED',
+    fontSize: 13,
+    lineHeight: 19,
+    fontWeight: '500',
     marginBottom: 12,
   },
   aiMetricsRow: {
@@ -2356,26 +2358,29 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   metricPill: {
-    backgroundColor: '#1E202B',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 9,
+    flexGrow: 1,
+    flexBasis: '47%',
+    backgroundColor: '#20232C',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.06)',
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 6,
   },
   metricLabel: {
-    color: expenseColors.textMuted,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.5,
+    color: '#8E919D',
+    fontSize: 11,
+    fontWeight: '500',
   },
   metricValue: {
     color: expenseColors.accentGreen,
-    fontSize: 12,
-    fontWeight: '800',
+    fontSize: 13,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   filterScrollView: {
     height: 32,
@@ -2391,29 +2396,31 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
   },
   filterPill: {
-    height: 28,
+    height: 30,
     paddingHorizontal: 12,
-    borderRadius: 14,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
   filterPillActive: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#EDEDED',
   },
   filterPillInactive: {
-    backgroundColor: '#1E212B',
+    backgroundColor: '#171920',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
   },
   filterPillText: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.2,
+    fontSize: 12,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
   },
   filterTextActive: {
-    color: '#0F1015',
-    fontWeight: '800',
+    color: '#101114',
+    fontWeight: '600',
   },
   filterTextInactive: {
-    color: '#7E8394',
+    color: '#8E919D',
   },
 
   // ── Compact Category Filter Dropdown & Pending Dues Shortcut ──
@@ -2435,17 +2442,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 6,
-    backgroundColor: '#171922',
+    backgroundColor: '#171920',
     paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 9,
+    paddingVertical: 6,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
     alignSelf: 'flex-start',
   },
   categoryFilterTriggerActive: {
-    backgroundColor: 'rgba(255, 157, 102, 0.12)',
-    borderColor: 'rgba(255, 157, 102, 0.3)',
+    backgroundColor: 'rgba(248, 177, 149, 0.1)',
+    borderColor: 'rgba(248, 177, 149, 0.3)',
   },
   categoryFilterTriggerLeft: {
     flexDirection: 'row',
@@ -2454,45 +2461,45 @@ const styles = StyleSheet.create({
   },
   categoryFilterTriggerText: {
     color: '#8E919D',
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.3,
+    fontSize: 12,
+    fontWeight: '500',
   },
   categoryFilterTriggerTextActive: {
-    color: '#FF9D66',
+    color: expenseColors.accentPeach,
+    fontWeight: '600',
   },
   clearCategoryPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(255, 157, 102, 0.1)',
+    backgroundColor: '#20232C',
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 8,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255, 157, 102, 0.2)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   clearCategoryPillText: {
-    color: '#FF9D66',
-    fontSize: 11,
-    fontWeight: '700',
+    color: expenseColors.accentPeach,
+    fontSize: 12,
+    fontWeight: '500',
   },
   pendingDebtShortcutBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: 'rgba(255, 157, 102, 0.1)',
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 9,
+    backgroundColor: '#171920',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255, 157, 102, 0.25)',
+    borderColor: 'rgba(248, 177, 149, 0.25)',
   },
   pendingDebtShortcutText: {
-    color: '#FF9D66',
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.3,
+    color: expenseColors.accentPeach,
+    fontSize: 12,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
 
   // ── Active Account Filter Banner ──
@@ -2500,13 +2507,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: 'rgba(255, 157, 102, 0.08)',
+    backgroundColor: '#171920',
     borderWidth: 1,
-    borderColor: 'rgba(255, 157, 102, 0.25)',
-    borderRadius: 10,
+    borderColor: 'rgba(248, 177, 149, 0.25)',
+    borderRadius: 12,
     marginHorizontal: 16,
     paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingVertical: 8,
     marginBottom: 8,
   },
   activeAccountFilterLeft: {
@@ -2522,144 +2529,125 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   activeAccountFilterHighlight: {
-    color: '#FF9D66',
-    fontWeight: '700',
+    color: expenseColors.accentPeach,
+    fontWeight: '600',
   },
   clearAccountFilterBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(255, 157, 102, 0.15)',
+    backgroundColor: '#20232C',
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 6,
+    borderRadius: 8,
   },
   clearAccountFilterBtnText: {
-    color: '#FF9D66',
+    color: expenseColors.accentPeach,
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
   },
 
-  // ── Month Banner Header (Option A) ──
+  // ── Month Banner Header ──
   monthHeaderCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#161922',
+    backgroundColor: '#171920',
     borderRadius: 16,
     marginHorizontal: 16,
-    marginTop: 14,
-    marginBottom: 14,
+    marginTop: 12,
+    marginBottom: 12,
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   monthHeaderLeft: {
     flex: 1,
     gap: 2,
   },
   monthHeaderTitle: {
-    color: '#FFFFFF',
+    color: '#EDEDED',
     fontSize: 13,
-    lineHeight: 17,
+    lineHeight: 18,
     fontWeight: '800',
-    letterSpacing: 1.2,
-    textTransform: 'uppercase',
+    letterSpacing: 1.0,
   },
   monthHeaderSubtitle: {
-    color: '#7E8392',
-    fontSize: 11,
+    color: '#8E919D',
+    fontSize: 11.5,
     lineHeight: 15,
-    fontWeight: '600',
+    fontWeight: '500',
   },
   monthHeaderRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 12,
   },
   monthStatPillSpent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(244, 139, 139, 0.12)',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: 'rgba(244, 139, 139, 0.2)',
+    alignItems: 'flex-end',
+    gap: 1,
   },
   monthStatLabelSpent: {
-    color: '#A2A5B0',
-    fontSize: 10,
-    lineHeight: 13,
-    fontWeight: '600',
-    textTransform: 'uppercase',
+    color: '#8E919D',
+    fontSize: 9.5,
+    lineHeight: 12,
+    fontWeight: '700',
+    letterSpacing: 0.7,
   },
   monthStatValueSpent: {
     color: '#F48B8B',
-    fontSize: 12,
-    lineHeight: 15,
-    fontWeight: '700',
+    fontSize: 13,
+    lineHeight: 17,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   monthStatPillIncome: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(169, 223, 191, 0.12)',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: 'rgba(169, 223, 191, 0.2)',
+    alignItems: 'flex-end',
+    gap: 1,
   },
   monthStatLabelIncome: {
-    color: '#A2A5B0',
-    fontSize: 10,
-    lineHeight: 13,
-    fontWeight: '600',
-    textTransform: 'uppercase',
+    color: '#8E919D',
+    fontSize: 9.5,
+    lineHeight: 12,
+    fontWeight: '700',
+    letterSpacing: 0.7,
   },
   monthStatValueIncome: {
     color: '#A9DFBF',
-    fontSize: 12,
-    lineHeight: 15,
-    fontWeight: '700',
+    fontSize: 13,
+    lineHeight: 17,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
 
-  // ── Date Group Header (Apple Frosted Glass Floating Pill) ──
+  // ── Date Group Header ──
   dateGroupContainer: {
-    marginBottom: 20,
+    marginBottom: 16,
   },
   dateHeaderPillWrapper: {
-    alignItems: 'center',
-    marginBottom: 10,
+    alignItems: 'flex-start',
+    paddingHorizontal: 20,
+    marginBottom: 8,
   },
   dateHeaderPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 12,
-    backgroundColor: '#1E2028',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    overflow: 'hidden',
+    paddingHorizontal: 0,
+    paddingVertical: 2,
   },
   dateHeadingText: {
-    color: '#8E93A4',
-    fontSize: 10,
-    lineHeight: 14,
-    fontWeight: '800',
-    letterSpacing: 0.9,
-    textTransform: 'uppercase',
-    textAlign: 'center',
+    color: '#8E919D',
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '700',
+    letterSpacing: 0.8,
   },
 
   groupCard: {
-    backgroundColor: '#181A23',
-    borderRadius: 20,
+    backgroundColor: '#171920',
+    borderRadius: 16,
     marginHorizontal: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
+    borderColor: 'rgba(255, 255, 255, 0.06)',
     overflow: 'hidden',
   },
   transactionRow: {
@@ -2767,8 +2755,8 @@ const styles = StyleSheet.create({
   },
 
   categoryIconCircle: {
-    width: 38,
-    height: 38,
+    width: 36,
+    height: 36,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
@@ -2783,23 +2771,29 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   transactionTitle: {
-    color: '#FFFFFF',
+    color: '#EDEDED',
     fontSize: 14,
-    lineHeight: 18,
-    fontWeight: '700',
-    letterSpacing: 0.2,
-    marginBottom: 3,
+    lineHeight: 19,
+    fontWeight: '500',
+    marginBottom: 2,
     flexShrink: 1,
   },
   badgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'nowrap',
-    gap: 5,
+    gap: 6,
     maxWidth: '100%',
     minWidth: 0,
     flexShrink: 1,
     overflow: 'hidden',
+  },
+  rowMetaText: {
+    color: '#8E919D',
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '400',
+    flexShrink: 1,
   },
   transferFlowPill: {
     maxWidth: '100%',
@@ -3130,17 +3124,20 @@ const styles = StyleSheet.create({
     color: '#F4CD89',
   },
   outlierBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
     maxWidth: '100%',
     flexShrink: 0,
-    backgroundColor: 'rgba(255, 157, 102, 0.15)',
-    paddingHorizontal: 5,
+    backgroundColor: 'rgba(248, 177, 149, 0.12)',
+    paddingHorizontal: 6,
     paddingVertical: 1.5,
     borderRadius: 6,
   },
   outlierBadgeText: {
-    color: '#FF9D66',
-    fontSize: 8.5,
-    fontWeight: '800',
+    color: '#F8B195',
+    fontSize: 10,
+    fontWeight: '600',
   },
   goalFundedBadge: {
     flexDirection: 'row',
@@ -3149,17 +3146,14 @@ const styles = StyleSheet.create({
     maxWidth: '100%',
     flexShrink: 0,
     backgroundColor: 'rgba(140, 217, 200, 0.12)',
-    paddingHorizontal: 5,
+    paddingHorizontal: 6,
     paddingVertical: 1.5,
     borderRadius: 6,
-    borderWidth: 1,
-    borderColor: 'rgba(140, 217, 200, 0.25)',
   },
   goalFundedBadgeText: {
     color: '#8CD9C8',
-    fontSize: 8.5,
-    fontWeight: '800',
-    letterSpacing: 0.3,
+    fontSize: 10,
+    fontWeight: '600',
   },
   emptyStateContainer: {
     paddingVertical: 48,
@@ -3212,15 +3206,15 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 16,
     right: 16,
-    backgroundColor: '#161822',
-    borderRadius: 20,
+    backgroundColor: '#171920',
+    borderRadius: 16,
     paddingHorizontal: 16,
     paddingVertical: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
+    borderColor: 'rgba(255, 255, 255, 0.1)',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.45,
@@ -3229,10 +3223,10 @@ const styles = StyleSheet.create({
     zIndex: 999,
   },
   selectedCountText: {
-    color: '#FFFFFF',
+    color: '#EDEDED',
     fontSize: 14,
-    fontWeight: '700',
-    letterSpacing: 0.2,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   actionBarRightButtons: {
     flexDirection: 'row',
@@ -3247,34 +3241,50 @@ const styles = StyleSheet.create({
     backgroundColor: expenseColors.accentRed,
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 12,
+    borderRadius: 10,
     flexShrink: 0,
   },
   deleteActionButtonText: {
-    color: '#FFFFFF',
+    color: '#101114',
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   categoryActionButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
-    backgroundColor: '#FF9D66',
+    backgroundColor: expenseColors.accentPeach,
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 12,
+    borderRadius: 10,
     flexShrink: 0,
   },
   categoryActionButtonText: {
-    color: '#FFFFFF',
+    color: '#101114',
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   closeActionButton: {
     padding: 6,
     marginLeft: 2,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  loadMoreMonthsBtn: {
+    alignSelf: 'center',
+    marginTop: 12,
+    marginBottom: 16,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: '#171920',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.07)',
+  },
+  loadMoreMonthsText: {
+    color: '#EDEDED',
+    fontSize: 13,
+    fontWeight: '500',
   },
 });

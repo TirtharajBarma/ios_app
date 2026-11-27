@@ -30,7 +30,6 @@ import {
   AlertCircle,
   Plus,
   Zap,
-  Sparkles,
   Trash2,
   Briefcase,
   Laptop,
@@ -42,6 +41,9 @@ import {
   Shield,
   PiggyBank,
   Building2,
+  CalendarClock,
+  CheckCircle2,
+  Folder,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { AppText, NativeLiquidMenu } from '@/components/ui';
@@ -341,8 +343,18 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   const [showNewGoalSheet, setShowNewGoalSheet] = useState<boolean>(false);
   const [inlineGoalName, setInlineGoalName] = useState<string>('');
   const [inlineGoalTarget, setInlineGoalTarget] = useState<string>('');
+  const [inlineGoalMonthlyTarget, setInlineGoalMonthlyTarget] = useState<string>('');
   const [inlineGoalEmoji, setInlineGoalEmoji] = useState<string>('🛡️');
   const [inlineGoalColor, setInlineGoalColor] = useState<string>('#8CD9C8');
+
+  const isVaultTx = Boolean(
+    initialTransaction && (initialTransaction.type === 'vault_deposit' || initialTransaction.type === 'vault_withdraw')
+  );
+  const isVaultDepositTx = initialTransaction?.type === 'vault_deposit';
+  const editingVaultObj =
+    isVaultTx && initialTransaction?.vaultId
+      ? savingsVaults.find((v) => v.id === initialTransaction.vaultId) || null
+      : null;
 
   // Event Folder creation sheet
   const [showNewFolderModal, setShowNewFolderModal] = useState<boolean>(false);
@@ -1077,27 +1089,48 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
         }
       } else {
         if (initialTransaction) {
-          const isVaultTx = initialTransaction.type === 'vault_deposit' || initialTransaction.type === 'vault_withdraw';
-          const finalAllocatedMonth = isAllocateToNextMonth ? nextMonthKey : undefined;
-          updateTransaction(initialTransaction.id, {
-            amount: numAmount,
-            type: isVaultTx ? initialTransaction.type : 'expense',
-            vaultId: primaryVaultId ? primaryVaultId : (isVaultTx ? initialTransaction.vaultId : undefined),
-            goalFundedAmount: finalFundedSum > 0 ? Math.min(finalFundedSum, numAmount) : undefined,
-            goalAllocations: Object.keys(activeFundAllocations).length > 0 ? activeFundAllocations : undefined,
-            excludeFromBudget: isFullyFunded,
-            categoryId: selectedCategoryId,
-            accountId: selectedAccountId,
-            folderId: selectedFolderId || undefined,
-            folderName: selectedFolderObj?.name || undefined,
-            date: format(txDate, 'yyyy-MM-dd'),
-            allocatedMonth: isVaultTx ? finalAllocatedMonth : undefined,
-            merchant: finalMerchant || undefined,
-            note: finalNote || (finalMerchant ? undefined : (selectedCatObj?.name || 'Expense')),
-            tag: finalTag || undefined,
-            split: undefined,
-            subscriptionId: linkedSubscriptionId,
-          });
+          if (isVaultTx) {
+            const finalAllocatedMonth = isVaultDepositTx && isAllocateToNextMonth ? nextMonthKey : undefined;
+            const effectiveNote = finalNote || finalMerchant || initialTransaction.note;
+            updateTransaction(initialTransaction.id, {
+              amount: numAmount,
+              type: initialTransaction.type,
+              vaultId: initialTransaction.vaultId,
+              categoryId: initialTransaction.categoryId || 'cat_goal',
+              accountId: selectedAccountId,
+              date: format(txDate, 'yyyy-MM-dd'),
+              allocatedMonth: finalAllocatedMonth,
+              note: effectiveNote,
+              tag: finalTag || undefined,
+              goalFundedAmount: undefined,
+              goalAllocations: undefined,
+              excludeFromBudget: false,
+              split: undefined,
+              subscriptionId: undefined,
+              folderId: undefined,
+              folderName: undefined,
+            });
+          } else {
+            updateTransaction(initialTransaction.id, {
+              amount: numAmount,
+              type: 'expense',
+              vaultId: primaryVaultId ? primaryVaultId : undefined,
+              goalFundedAmount: finalFundedSum > 0 ? Math.min(finalFundedSum, numAmount) : undefined,
+              goalAllocations: Object.keys(activeFundAllocations).length > 0 ? activeFundAllocations : undefined,
+              excludeFromBudget: isFullyFunded,
+              categoryId: selectedCategoryId,
+              accountId: selectedAccountId,
+              folderId: selectedFolderId || undefined,
+              folderName: selectedFolderObj?.name || undefined,
+              date: format(txDate, 'yyyy-MM-dd'),
+              allocatedMonth: undefined,
+              merchant: finalMerchant || undefined,
+              note: finalNote || (finalMerchant ? undefined : (selectedCatObj?.name || 'Expense')),
+              tag: finalTag || undefined,
+              split: undefined,
+              subscriptionId: linkedSubscriptionId,
+            });
+          }
         } else {
           const quickAddResult = createExpense({
             amount: numAmount,
@@ -1397,7 +1430,15 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
           <TouchableOpacity onPress={onClose} style={styles.closeBtn} activeOpacity={0.7} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
             <X size={18} color="#A0A5B5" />
           </TouchableOpacity>
-          <AppText style={styles.headerTitle}>{initialTransaction ? 'Edit Transaction' : 'New Transaction'}</AppText>
+          <AppText style={styles.headerTitle}>
+            {isVaultTx
+              ? isVaultDepositTx
+                ? 'Edit goal deposit'
+                : 'Edit goal withdrawal'
+              : initialTransaction
+              ? 'Edit transaction'
+              : 'New transaction'}
+          </AppText>
           <TouchableOpacity onPress={handleSave} style={styles.headerDoneBtn} activeOpacity={0.7} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
             <AppText style={styles.headerDoneText}>{initialTransaction ? 'Update' : 'Save'}</AppText>
           </TouchableOpacity>
@@ -1417,52 +1458,75 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
           bounces={true}
           overScrollMode="never"
         >
-          {/* Segmented Type Control: 4 Clean Modes with Unified Peach Highlight */}
-          <View style={styles.typeSegment}>
-            <TouchableOpacity
-              style={[styles.typeBtn, tabMode === 'expense' && styles.typeBtnActive]}
-              onPress={() => { Haptics.selectionAsync().catch(() => {}); setTabMode('expense'); }}
-            >
-              <AppText style={[styles.typeBtnText, tabMode === 'expense' && styles.typeBtnTextActive]}>
-                EXPENSE
-              </AppText>
-            </TouchableOpacity>
+          {/* Segmented Type Control (Hidden when editing a Goal Deposit / Withdrawal) */}
+          {isVaultTx ? (
+            <View style={styles.vaultBannerCard}>
+              <View style={styles.vaultBannerLeft}>
+                <View style={styles.vaultBannerIconWrap}>
+                  <PiggyBank size={18} color="#8CD9C8" strokeWidth={1.75} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <AppText style={styles.vaultBannerEyebrow}>
+                    {isVaultDepositTx ? 'Savings goal deposit' : 'Savings goal withdrawal'}
+                  </AppText>
+                  <AppText style={styles.vaultBannerTitle} numberOfLines={1}>
+                    {editingVaultObj?.name || 'Savings goal'}
+                  </AppText>
+                  <AppText style={styles.vaultBannerSubtitle}>
+                    {isVaultDepositTx
+                      ? 'Locks savings into your goal vault · Not counted as an expense'
+                      : 'Moves funds from your goal vault back into your bank account'}
+                  </AppText>
+                </View>
+              </View>
+            </View>
+          ) : (
+            <View style={styles.typeSegment}>
+              <TouchableOpacity
+                style={[styles.typeBtn, tabMode === 'expense' && styles.typeBtnActive]}
+                onPress={() => { Haptics.selectionAsync().catch(() => {}); setTabMode('expense'); }}
+              >
+                <AppText style={[styles.typeBtnText, tabMode === 'expense' && styles.typeBtnTextActive]}>
+                  Expense
+                </AppText>
+              </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[styles.typeBtn, tabMode === 'income' && styles.typeBtnActive]}
-              onPress={() => {
-                Haptics.selectionAsync().catch(() => {});
-                setTabMode('income');
-                if (!selectedCategoryId || !INCOME_CATEGORIES.some((c) => c.id === selectedCategoryId)) {
-                  setSelectedCategoryId('cat_salary');
-                }
-              }}
-            >
-              <AppText style={[styles.typeBtnText, tabMode === 'income' && styles.typeBtnTextActive]}>
-                INCOME
-              </AppText>
-            </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.typeBtn, tabMode === 'income' && styles.typeBtnActive]}
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  setTabMode('income');
+                  if (!selectedCategoryId || !INCOME_CATEGORIES.some((c) => c.id === selectedCategoryId)) {
+                    setSelectedCategoryId('cat_salary');
+                  }
+                }}
+              >
+                <AppText style={[styles.typeBtnText, tabMode === 'income' && styles.typeBtnTextActive]}>
+                  Income
+                </AppText>
+              </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[styles.typeBtn, tabMode === 'transfer' && styles.typeBtnActive]}
-              onPress={() => { Haptics.selectionAsync().catch(() => {}); setTabMode('transfer'); }}
-            >
-              <AppText style={[styles.typeBtnText, tabMode === 'transfer' && styles.typeBtnTextActive]}>
-                TRANSFER
-              </AppText>
-            </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.typeBtn, tabMode === 'transfer' && styles.typeBtnActive]}
+                onPress={() => { Haptics.selectionAsync().catch(() => {}); setTabMode('transfer'); }}
+              >
+                <AppText style={[styles.typeBtnText, tabMode === 'transfer' && styles.typeBtnTextActive]}>
+                  Transfer
+                </AppText>
+              </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[styles.typeBtn, tabMode === 'debt' && styles.typeBtnActive]}
-              onPress={() => { Haptics.selectionAsync().catch(() => {}); setTabMode('debt'); }}
-            >
-              <AppText style={[styles.typeBtnText, tabMode === 'debt' && styles.typeBtnTextActive]}>
-                LEND/BORROW
-              </AppText>
-            </TouchableOpacity>
-          </View>
+              <TouchableOpacity
+                style={[styles.typeBtn, tabMode === 'debt' && styles.typeBtnActive]}
+                onPress={() => { Haptics.selectionAsync().catch(() => {}); setTabMode('debt'); }}
+              >
+                <AppText style={[styles.typeBtnText, tabMode === 'debt' && styles.typeBtnTextActive]}>
+                  Debt
+                </AppText>
+              </TouchableOpacity>
+            </View>
+          )}
 
-          {/* DEBT SUB-SEGMENT (Lend vs Borrow) */}
+          {/* DEBT SUB-SEGMENT (50-50: Lend vs Borrow) */}
           {tabMode === 'debt' && (
             <View style={styles.debtSegment}>
               <TouchableOpacity
@@ -1472,14 +1536,14 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                 ]}
                 onPress={() => setDebtType('lend')}
               >
-                <HandCoins size={14} color={debtType === 'lend' ? '#0D0E12' : '#A0A5B5'} />
+                <HandCoins size={14} color={debtType === 'lend' ? '#0D0E12' : '#A0A5B5'} strokeWidth={1.75} />
                 <AppText
                   style={[
                     styles.debtSubBtnText,
                     debtType === 'lend' && styles.debtSubBtnTextActive,
                   ]}
                 >
-                  I LENT (THEY OWE)
+                  I lent (they owe)
                 </AppText>
               </TouchableOpacity>
 
@@ -1490,21 +1554,21 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                 ]}
                 onPress={() => setDebtType('borrow')}
               >
-                <Banknote size={14} color={debtType === 'borrow' ? '#0D0E12' : '#A0A5B5'} />
+                <Banknote size={14} color={debtType === 'borrow' ? '#0D0E12' : '#A0A5B5'} strokeWidth={1.75} />
                 <AppText
                   style={[
                     styles.debtSubBtnText,
                     debtType === 'borrow' && styles.debtSubBtnTextActive,
                   ]}
                 >
-                  I BORROWED (I OWE)
+                  I borrowed (I owe)
                 </AppText>
               </TouchableOpacity>
             </View>
           )}
 
           {/* QUICK-SELECT FREQUENT EXPENSES (Only shown when user has saved presets) */}
-          {tabMode === 'expense' && quickPresets && quickPresets.length > 0 && (
+          {!isVaultTx && tabMode === 'expense' && quickPresets && quickPresets.length > 0 && (
             <View style={styles.presetSection}>
               <ScrollView
                 horizontal
@@ -1533,118 +1597,126 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
             </View>
           )}
 
-          {/* INTERACTIVE TRANSFER HERO CARD (With Liquid Dropdowns & Arrow) */}
+          {/* INTERACTIVE TRANSFER HERO CARD (50/50 From & To) */}
           {tabMode === 'transfer' && (
             <View style={styles.transferHeroCard}>
               <View style={styles.transferHeroHeader}>
-                <AppText style={styles.transferHeroTitle}>ACCOUNT TRANSFER</AppText>
-                <AppText style={styles.transferHeroSubtitle}>Select source and destination accounts</AppText>
+                <AppText style={styles.transferHeroTitle}>Account transfer</AppText>
+                <AppText style={styles.transferHeroSubtitle}>Move funds between your accounts</AppText>
               </View>
 
               <View style={styles.transferDropdownRow}>
                 {/* FROM ACCOUNT */}
-                <NativeLiquidMenu
-                  title="Debit Account (From)"
-                  actions={fromAccountActions}
-                  onSelect={(accId) => {
-                    if (accId === '__ADD_ACCOUNT__') {
-                      setShowAddAccountModal(true);
-                    } else {
-                      Haptics.selectionAsync().catch(() => {});
-                      setSelectedAccountId(accId);
-                    }
-                  }}
-                  style={{ flex: 1, minWidth: 0, alignSelf: 'stretch' }}
-                >
-                  <View style={styles.transferSelectBox}>
-                    <AppText style={styles.transferBoxLabel}>FROM (DEBIT)</AppText>
-                    <View style={styles.transferBoxContent}>
-                      <View style={styles.transferBoxIconWrap}>
-                        {fromAccObj ? getAccountIcon(fromAccObj.name) : <Building2 size={13} color="#7E8394" />}
+                <View style={styles.transferColumn}>
+                  <NativeLiquidMenu
+                    title="Debit Account (From)"
+                    actions={fromAccountActions}
+                    onSelect={(accId) => {
+                      if (accId === '__ADD_ACCOUNT__') {
+                        setShowAddAccountModal(true);
+                      } else {
+                        Haptics.selectionAsync().catch(() => {});
+                        setSelectedAccountId(accId);
+                      }
+                    }}
+                    style={{ alignSelf: 'stretch' }}
+                  >
+                    <View style={styles.transferSelectBox}>
+                      <AppText style={styles.transferBoxLabel}>From</AppText>
+                      <View style={styles.transferBoxContent}>
+                        <View style={styles.transferBoxIconWrap}>
+                          {fromAccObj ? getAccountIcon(fromAccObj.name) : <Building2 size={13} color="#7E8394" />}
+                        </View>
+                        <AppText
+                          style={[
+                            styles.transferBoxAccountName,
+                            !fromAccObj && styles.transferBoxPlaceholder,
+                          ]}
+                          numberOfLines={1}
+                          ellipsizeMode="tail"
+                        >
+                          {fromAccObj ? fromAccObj.name : 'Select'}
+                        </AppText>
+                        <ChevronDown size={14} color="#8E919D" style={{ flexShrink: 0, marginLeft: 2 }} />
                       </View>
-                      <AppText
-                        style={[
-                          styles.transferBoxAccountName,
-                          !fromAccObj && styles.transferBoxPlaceholder,
-                        ]}
-                        numberOfLines={1}
-                        ellipsizeMode="tail"
-                      >
-                        {fromAccObj ? fromAccObj.name.toUpperCase() : 'SELECT'}
-                      </AppText>
-                      <ChevronDown size={14} color="#A0A5B5" style={{ flexShrink: 0, marginLeft: 2 }} />
                     </View>
-                  </View>
-                </NativeLiquidMenu>
+                  </NativeLiquidMenu>
+                </View>
 
                 {/* ARROW */}
                 <View style={styles.transferArrowWrap}>
-                  <ArrowRight size={18} color="#9DC6EB" />
+                  <ArrowRight size={15} color="#9DC6EB" strokeWidth={1.75} />
                 </View>
 
                 {/* TO ACCOUNT */}
-                <NativeLiquidMenu
-                  title="Credit Account (To)"
-                  actions={toAccountActions}
-                  onSelect={(accId) => {
-                    if (accId === '__ADD_ACCOUNT__') {
-                      setShowAddAccountModal(true);
-                    } else {
-                      Haptics.selectionAsync().catch(() => {});
-                      setToAccountId(accId);
-                    }
-                  }}
-                  style={{ flex: 1, minWidth: 0, alignSelf: 'stretch' }}
-                >
-                  <View
-                    style={[
-                      styles.transferSelectBox,
-                      isCreditCardPayment && styles.creditCardSelectBox,
-                    ]}
+                <View style={styles.transferColumn}>
+                  <NativeLiquidMenu
+                    title="Credit Account (To)"
+                    actions={toAccountActions}
+                    onSelect={(accId) => {
+                      if (accId === '__ADD_ACCOUNT__') {
+                        setShowAddAccountModal(true);
+                      } else {
+                        Haptics.selectionAsync().catch(() => {});
+                        setToAccountId(accId);
+                      }
+                    }}
+                    style={{ alignSelf: 'stretch' }}
                   >
-                    <AppText style={styles.transferBoxLabel}>TO (CREDIT)</AppText>
-                    <View style={styles.transferBoxContent}>
-                      <View style={styles.transferBoxIconWrap}>
-                        {toAccObj ? getAccountIcon(toAccObj.name) : <Building2 size={13} color="#7E8394" />}
+                    <View
+                      style={[
+                        styles.transferSelectBox,
+                        isCreditCardPayment && styles.creditCardSelectBox,
+                      ]}
+                    >
+                      <AppText style={styles.transferBoxLabel}>To</AppText>
+                      <View style={styles.transferBoxContent}>
+                        <View style={styles.transferBoxIconWrap}>
+                          {toAccObj ? getAccountIcon(toAccObj.name) : <Building2 size={13} color="#7E8394" />}
+                        </View>
+                        <AppText
+                          style={[
+                            styles.transferBoxAccountName,
+                            !toAccObj && styles.transferBoxPlaceholder,
+                          ]}
+                          numberOfLines={1}
+                          ellipsizeMode="tail"
+                        >
+                          {toAccObj ? toAccObj.name : 'Select'}
+                        </AppText>
+                        <ChevronDown size={14} color="#8E919D" style={{ flexShrink: 0, marginLeft: 2 }} />
                       </View>
-                      <AppText
-                        style={[
-                          styles.transferBoxAccountName,
-                          !toAccObj && styles.transferBoxPlaceholder,
-                        ]}
-                        numberOfLines={1}
-                        ellipsizeMode="tail"
-                      >
-                        {toAccObj ? toAccObj.name.toUpperCase() : 'SELECT'}
-                      </AppText>
-                      <ChevronDown size={14} color="#A0A5B5" style={{ flexShrink: 0, marginLeft: 2 }} />
                     </View>
-                  </View>
-                </NativeLiquidMenu>
+                  </NativeLiquidMenu>
+                </View>
               </View>
 
               <View style={styles.transferHeroFooter}>
                 <AppText style={styles.transferExplainText}>
                   {fromAccObj && toAccObj
                     ? isCreditCardPayment
-                      ? `💳 Pays credit card bill of ${toAccObj.name}, reducing due balance without inflating monthly expense budget.`
-                      : `💸 Moves funds from ${fromAccObj.name} directly into ${toAccObj.name}.`
-                    : 'Select source and destination accounts to execute an instant transfer.'}
+                      ? `Pays ${toAccObj.name} card bill and reduces due balance without counting as a monthly expense.`
+                      : `Moves funds from ${fromAccObj.name} into ${toAccObj.name}.`
+                    : 'Select source and destination accounts.'}
                 </AppText>
               </View>
             </View>
           )}
 
-          {/* HERO AMOUNT INPUT SECTION */}
+          {/* HERO AMOUNT INPUT SECTION (100% Width Focal Moment) */}
           <View style={styles.heroAmountCard}>
             <AppText style={styles.heroAmountLabel}>
-              {tabMode === 'expense' && isSplitEnabled
-                ? 'TOTAL BILL AMOUNT'
+              {isVaultTx
+                ? isVaultDepositTx
+                  ? 'Deposit amount'
+                  : 'Withdrawal amount'
+                : tabMode === 'expense' && isSplitEnabled
+                ? 'Total bill'
                 : tabMode === 'debt'
-                ? debtType === 'lend' ? 'AMOUNT LENT' : 'AMOUNT BORROWED'
+                ? debtType === 'lend' ? 'Amount lent' : 'Amount borrowed'
                 : tabMode === 'income'
-                ? 'INCOME AMOUNT'
-                : 'AMOUNT'}
+                ? 'Income amount'
+                : 'Amount'}
             </AppText>
             <View style={styles.heroAmountRow}>
               <AppText style={styles.heroCurrency}>{sym}</AppText>
@@ -1660,15 +1732,15 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
             </View>
           </View>
 
-          {/* DEBT PERSON INPUT */}
+          {/* DEBT PERSON INPUT (100% Width) */}
           {tabMode === 'debt' && (
             <View style={styles.section}>
               <AppText style={styles.label}>
-                {debtType === 'lend' ? 'LENT TO (PERSON NAME)' : 'BORROWED FROM (PERSON NAME)'}
+                {debtType === 'lend' ? 'Lent to' : 'Borrowed from'}
               </AppText>
               <TextInput
                 style={styles.textInput}
-                placeholder="e.g. Rahul Sharma, Sneha"
+                placeholder="Person name"
                 placeholderTextColor="#555866"
                 value={debtPerson}
                 onChangeText={setDebtPerson}
@@ -1677,26 +1749,18 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
             </View>
           )}
 
-          {/* MERCHANT / DESCRIPTION WITH AUTO-CATEGORIZATION */}
-          {tabMode !== 'debt' && (
+          {/* MERCHANT / DESCRIPTION (100% Width, auto-categorizes silently) */}
+          {tabMode !== 'debt' && !isVaultTx && (
             <View style={styles.section}>
-              <View style={styles.labelRowBetween}>
-                <AppText style={styles.label}>
-                  {tabMode === 'transfer' ? 'TRANSFER NOTE (OPTIONAL)' : 'MERCHANT / DESCRIPTION'}
-                </AppText>
-                {tabMode === 'expense' && (
-                  <View style={styles.aiTagPill}>
-                    <Sparkles size={11} color="#FF9D66" />
-                    <AppText style={styles.aiTagPillText}>Auto-categorizes</AppText>
-                  </View>
-                )}
-              </View>
+              <AppText style={styles.label}>
+                {tabMode === 'transfer' ? 'Transfer note (optional)' : 'Merchant or description'}
+              </AppText>
               <TextInput
                 style={styles.textInput}
                 placeholder={
                   tabMode === 'transfer'
-                    ? 'e.g. Credit Card Bill, Top-up'
-                    : 'e.g. Starbucks, Uber, Blinkit, Rent'
+                    ? 'Credit card bill, top-up'
+                    : 'Swiggy, Uber, Rent'
                 }
                 placeholderTextColor="#555866"
                 value={merchant}
@@ -1745,12 +1809,52 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
             </View>
           )}
 
-          {/* ── SIDE-BY-SIDE: CATEGORY & ACCOUNT DROPDOWNS (Apple Native Liquid UI 50% / 50%) ── */}
-          {(tabMode === 'expense' || tabMode === 'income') ? (
+          {/* ── SIDE-BY-SIDE: CATEGORY & ACCOUNT DROPDOWNS (50/50 Layout) ── */}
+          {isVaultTx ? (
+            <View style={styles.section}>
+              <AppText style={styles.label}>
+                {isVaultDepositTx ? 'Deduct from account' : 'Transfer into account'}
+              </AppText>
+              <NativeLiquidMenu
+                title={isVaultDepositTx ? 'Deduct From Account' : 'Transfer Into Account'}
+                actions={accountActions}
+                onSelect={(accId) => {
+                  if (accId === '__ADD_ACCOUNT__') {
+                    setShowAddAccountModal(true);
+                  } else {
+                    Haptics.selectionAsync().catch(() => {});
+                    setSelectedAccountId(accId);
+                  }
+                }}
+                style={{ alignSelf: 'stretch' }}
+              >
+                <View style={styles.dropdownTrigger}>
+                  <View style={styles.dropdownTriggerLeft}>
+                    {fromAccObj && (
+                      <View style={styles.dropdownIconCircle}>
+                        {getAccountIcon(fromAccObj.name)}
+                      </View>
+                    )}
+                    <View style={{ flexShrink: 1 }}>
+                      <AppText style={styles.dropdownTriggerValue} numberOfLines={1}>
+                        {fromAccObj ? fromAccObj.name : 'Select account'}
+                      </AppText>
+                      {fromAccObj && (
+                        <AppText style={styles.dropdownTriggerSub} numberOfLines={1}>
+                          {getAccountMenuSubtitle(fromAccObj)}
+                        </AppText>
+                      )}
+                    </View>
+                  </View>
+                  <ChevronDown size={15} color="#7E8394" />
+                </View>
+              </NativeLiquidMenu>
+            </View>
+          ) : (tabMode === 'expense' || tabMode === 'income') ? (
             <View style={styles.sideBySideRow}>
-              {/* Left Column: Category Dropdown */}
+              {/* Left Column: Category Dropdown (50%) */}
               <View style={styles.dropdownColumn}>
-                <AppText style={styles.label}>CATEGORY</AppText>
+                <AppText style={styles.label}>Category</AppText>
                 {isSystemPredefinedTx ? (
                   <View style={[styles.dropdownTrigger, styles.dropdownTriggerLocked]}>
                     <View style={styles.dropdownTriggerLeft}>
@@ -1765,13 +1869,13 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                             category={selectedCatObj}
                             size={14}
                             color={selectedCatObj.color}
-                            strokeWidth={2}
+                            strokeWidth={1.75}
                             fill
                           />
                         </View>
                       )}
                       <AppText style={styles.dropdownTriggerValue} numberOfLines={1}>
-                        {selectedCatObj ? selectedCatObj.name.toUpperCase() : 'PREDEFINED'}
+                        {selectedCatObj ? selectedCatObj.name : 'Predefined'}
                       </AppText>
                     </View>
                   </View>
@@ -1799,13 +1903,13 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                               category={selectedCatObj}
                               size={14}
                               color={selectedCatObj.color}
-                              strokeWidth={2}
+                              strokeWidth={1.75}
                               fill
                             />
                           </View>
                         )}
                         <AppText style={styles.dropdownTriggerValue} numberOfLines={1}>
-                          {selectedCatObj ? selectedCatObj.name.toUpperCase() : 'Select'}
+                          {selectedCatObj ? selectedCatObj.name : 'Select'}
                         </AppText>
                       </View>
                       <ChevronDown size={15} color="#7E8394" />
@@ -1814,10 +1918,10 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                 )}
               </View>
 
-              {/* Right Column: Account Dropdown */}
+              {/* Right Column: Account Dropdown (50%) */}
               <View style={styles.dropdownColumn}>
                 <AppText style={styles.label}>
-                  {tabMode === 'income' ? 'RECEIVE IN' : 'PAID FROM'}
+                  {tabMode === 'income' ? 'Receive in' : 'Paid from'}
                 </AppText>
                 <NativeLiquidMenu
                   title={tabMode === 'income' ? 'Receive In' : 'Paid From'}
@@ -1841,7 +1945,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                       )}
                       <View style={{ flexShrink: 1 }}>
                         <AppText style={styles.dropdownTriggerValue} numberOfLines={1}>
-                          {fromAccObj ? fromAccObj.name.toUpperCase() : 'Select'}
+                          {fromAccObj ? fromAccObj.name : 'Select'}
                         </AppText>
                         {fromAccObj && (
                           <AppText style={styles.dropdownTriggerSub} numberOfLines={1}>
@@ -1859,7 +1963,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
             /* Full Width Dropdown for Debt Account */
             <View style={styles.section}>
               <AppText style={styles.label}>
-                {debtType === 'borrow' ? 'RECEIVED IN ACCOUNT' : 'PAID FROM ACCOUNT'}
+                {debtType === 'borrow' ? 'Received in account' : 'Paid from account'}
               </AppText>
               <NativeLiquidMenu
                 title={debtType === 'borrow' ? 'Receive In' : 'Paid From'}
@@ -1883,7 +1987,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                     )}
                     <View style={{ flexShrink: 1 }}>
                       <AppText style={styles.dropdownTriggerValue} numberOfLines={1}>
-                        {fromAccObj ? fromAccObj.name.toUpperCase() : 'Select Account'}
+                        {fromAccObj ? fromAccObj.name : 'Select account'}
                       </AppText>
                       {fromAccObj && (
                         <AppText style={styles.dropdownTriggerSub} numberOfLines={1}>
@@ -1900,7 +2004,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
           {/* ── TRANSACTION DATE SELECTOR (Today / Yesterday / Calendar Picker) ── */}
           <View style={styles.section}>
-            <AppText style={styles.label}>TRANSACTION DATE</AppText>
+            <AppText style={styles.label}>Date</AppText>
             <View style={styles.dateSelectorRow}>
               <TouchableOpacity
                 style={[
@@ -1979,13 +2083,13 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
               <View style={styles.allocatedMonthCard}>
                 <View style={{ flex: 1, paddingRight: 12 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 }}>
-                    <Sparkles size={13} color={expenseColors.accentGreen} />
-                    <AppText style={styles.allocatedMonthTitle}>BUDGET CYCLE ALLOCATION</AppText>
+                    <CalendarClock size={14} color={expenseColors.accentGreen} strokeWidth={1.75} />
+                    <AppText style={styles.allocatedMonthTitle}>Budget cycle</AppText>
                   </View>
                   <AppText style={styles.allocatedMonthSubtitle}>
                     {isAllocateToNextMonth
-                      ? `Funds ${nextMonthKey} cash flow & buffer`
-                      : `Funds ${currentMonthKey} (current month)`}
+                      ? `Funds ${nextMonthKey} cash flow and buffer`
+                      : `Funds ${currentMonthKey}`}
                   </AppText>
                 </View>
                 <Switch
@@ -2001,10 +2105,10 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
             </View>
           )}
 
-          {/* ── EVENT / TRIP FOLDER SELECTOR (Only in Expense Mode, Hidden in Debt Mode) ── */}
-          {tabMode === 'expense' && (
+          {/* ── EVENT / TRIP FOLDER SELECTOR (100% Width) ── */}
+          {!isVaultTx && tabMode === 'expense' && (
             <View style={styles.section}>
-              <AppText style={styles.label}>EVENT / TRIP FOLDER (OPTIONAL)</AppText>
+              <AppText style={styles.label}>Event or trip folder (optional)</AppText>
               <NativeLiquidMenu
                 title="Event / Trip Folder"
                 actions={folderActions}
@@ -2022,8 +2126,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   <View style={styles.dropdownTriggerLeft}>
                     <AppText style={styles.dropdownTriggerValue} numberOfLines={1}>
                       {selectedFolderObj
-                        ? `${selectedFolderObj.emoji ? `${selectedFolderObj.emoji} ` : ''}${selectedFolderObj.name}`
-                        : 'None (Regular Daily Expense)'}
+                        ? selectedFolderObj.name
+                        : 'None (regular expense)'}
                     </AppText>
                   </View>
                   <ChevronDown size={15} color="#7E8394" />
@@ -2032,20 +2136,20 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
             </View>
           )}
 
-          {/* ── FUND FROM SAVINGS GOALS (Expense Mode) ── */}
-          {tabMode === 'expense' && savingsVaults.length > 0 && (
+          {/* ── FUND FROM SAVINGS GOALS (100% Width) ── */}
+          {!isVaultTx && tabMode === 'expense' && savingsVaults.length > 0 && (
             <View style={styles.goalFundContainer}>
               <View style={styles.goalFundToggleRow}>
                 <View style={{ flex: 1, paddingRight: 8 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 }}>
-                    <Shield size={13} color={isGoalFundEnabled ? '#8CD9C8' : '#8E919D'} />
-                    <AppText style={styles.goalFundToggleTitle}>FUND FROM SAVINGS GOAL</AppText>
+                    <Shield size={14} color={isGoalFundEnabled ? '#8CD9C8' : '#8E919D'} strokeWidth={1.75} />
+                    <AppText style={styles.goalFundToggleTitle}>Fund from savings goal</AppText>
                   </View>
                   <AppText style={styles.goalFundToggleSubtitle}>
                     {isGoalFundEnabled
                       ? totalGoalFunded > 0
-                        ? `${sym}${totalGoalFunded.toLocaleString('en-IN')} pre-funded • ${totalGoalFunded >= numAmount ? '100% covered' : `${sym}${Math.max(0, numAmount - totalGoalFunded).toLocaleString('en-IN')} from budget`}`
-                        : 'Select goal(s) to fund this spend'
+                        ? `${sym}${totalGoalFunded.toLocaleString('en-IN')} pre-funded · ${totalGoalFunded >= numAmount ? '100% covered' : `${sym}${Math.max(0, numAmount - totalGoalFunded).toLocaleString('en-IN')} from budget`}`
+                        : 'Select goals to fund this spend'
                       : 'Pay 100% from monthly living budget'}
                   </AppText>
                 </View>
@@ -2177,13 +2281,13 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
           )}
 
           {/* ── MULTI-FRIEND SPLIT BILL (Expense Mode) ── */}
-          {tabMode === 'expense' && (
+          {!isVaultTx && tabMode === 'expense' && (
             <View style={styles.splitBillContainer}>
               <View style={styles.splitToggleRow}>
                 <View style={{ flex: 1 }}>
-                  <AppText style={styles.splitToggleTitle}>SPLIT WITH FRIENDS</AppText>
+                  <AppText style={styles.splitToggleTitle}>Split with friends</AppText>
                   <AppText style={styles.splitToggleSubtitle}>
-                    I paid full bill • Hold any mode for info
+                    You paid the full bill · Long-press a mode for details
                   </AppText>
                 </View>
                 <Switch
@@ -2201,7 +2305,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
               {isSplitEnabled && (
                 <View style={styles.splitBody}>
-                  {/* Quick Smart Presets */}
+                  {/* Quick Split Mode Presets */}
                   <View style={styles.smartSplitPresetsRow}>
                     <TouchableOpacity
                       style={styles.smartSplitPresetChip}
@@ -2212,8 +2316,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                       }}
                       activeOpacity={0.7}
                     >
-                      <Zap size={11} color="#FF9D66" />
-                      <AppText style={styles.smartSplitPresetText}>All Equal</AppText>
+                      <Zap size={11} color="#FF9D66" strokeWidth={1.75} />
+                      <AppText style={styles.smartSplitPresetText}>Equal</AppText>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={styles.smartSplitPresetChip}
@@ -2224,8 +2328,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                       }}
                       activeOpacity={0.7}
                     >
-                      <Users size={11} color="#A9DFBF" />
-                      <AppText style={styles.smartSplitPresetText}>They Owe All</AppText>
+                      <Users size={11} color="#A9DFBF" strokeWidth={1.75} />
+                      <AppText style={styles.smartSplitPresetText}>They owe all</AppText>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={styles.smartSplitPresetChip}
@@ -2236,30 +2340,38 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                       }}
                       activeOpacity={0.7}
                     >
-                      <RefreshCw size={11} color="#9DC6EB" />
-                      <AppText style={styles.smartSplitPresetText}>Auto-Balance</AppText>
+                      <RefreshCw size={11} color="#9DC6EB" strokeWidth={1.75} />
+                      <AppText style={styles.smartSplitPresetText}>Auto-balance</AppText>
                     </TouchableOpacity>
                   </View>
 
-                  {/* Your Share Row */}
-                  <View style={styles.splitShareRow}>
-                    <AppText style={styles.splitShareLabel}>MY SHARE ({sym})</AppText>
-                    <TextInput
-                      style={styles.splitShareInput}
-                      placeholder="0"
-                      placeholderTextColor="#555866"
-                      keyboardType="decimal-pad"
-                      value={yourShare}
-                      onChangeText={setYourShare}
-                      onFocus={() => handleInputFocus(480)}
-                    />
+                  {/* 50-50 Split Summary: Your Share (editable) & Friends Owe (live) */}
+                  <View style={styles.splitHalfRow}>
+                    <View style={styles.splitHalfCard}>
+                      <AppText style={styles.splitShareLabel}>Your share ({sym})</AppText>
+                      <TextInput
+                        style={styles.splitShareInput}
+                        placeholder="0"
+                        placeholderTextColor="#555866"
+                        keyboardType="decimal-pad"
+                        value={yourShare}
+                        onChangeText={setYourShare}
+                        onFocus={() => handleInputFocus(480)}
+                      />
+                    </View>
+                    <View style={styles.splitHalfCardMuted}>
+                      <AppText style={styles.splitFriendsOweLabel}>Friends owe</AppText>
+                      <AppText style={styles.splitFriendsOweValue} numberOfLines={1}>
+                        {sym}{friendsShare.toLocaleString('en-IN')}
+                      </AppText>
+                    </View>
                   </View>
 
                   <View style={styles.splitFriendsHeader}>
-                    <AppText style={styles.splitFriendsLabel}>FRIENDS BREAKDOWN</AppText>
+                    <AppText style={styles.splitFriendsLabel}>Friends</AppText>
                     <TouchableOpacity onPress={handleSplitRemainingEqually} style={styles.splitEquallyBtn}>
-                      <Zap size={11} color="#FF9D66" />
-                      <AppText style={styles.splitEquallyText}>Split Remaining Equally</AppText>
+                      <Zap size={11} color="#FF9D66" strokeWidth={1.75} />
+                      <AppText style={styles.splitEquallyText}>Split remaining equally</AppText>
                     </TouchableOpacity>
                   </View>
 
@@ -2313,8 +2425,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                     onPress={handleAddSplitFriend}
                     activeOpacity={0.7}
                   >
-                    <Plus size={13} color="#FF9D66" strokeWidth={2.5} />
-                    <AppText style={styles.addFriendRowBtnText}>Add Another Friend</AppText>
+                    <Plus size={13} color="#FF9D66" strokeWidth={2} />
+                    <AppText style={styles.addFriendRowBtnText}>Add friend</AppText>
                   </TouchableOpacity>
 
                   {/* Dynamic Real-Time Balance Validation Status */}
@@ -2329,6 +2441,15 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                           : styles.splitSummaryOver,
                       ]}
                     >
+                      {(numYourShare + totalFriendsEntered) === numAmount ? (
+                        <CheckCircle2 size={13} color="#A9DFBF" strokeWidth={1.75} />
+                      ) : (
+                        <AlertCircle
+                          size={13}
+                          color={(numAmount - (numYourShare + totalFriendsEntered)) > 0 ? '#F4CD89' : '#F48B8B'}
+                          strokeWidth={1.75}
+                        />
+                      )}
                       <AppText
                         style={[
                           styles.splitSummaryText,
@@ -2340,10 +2461,10 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                         ]}
                       >
                         {(numYourShare + totalFriendsEntered) === numAmount
-                          ? `✅ Balanced: ${sym}${numAmount.toLocaleString('en-IN')} of ${sym}${numAmount.toLocaleString('en-IN')} allocated`
+                          ? `Balanced: ${sym}${numAmount.toLocaleString('en-IN')} allocated`
                           : (numAmount - (numYourShare + totalFriendsEntered)) > 0
-                          ? `⚠️ ${sym}${(numAmount - (numYourShare + totalFriendsEntered)).toLocaleString('en-IN')} unallocated · Tap Auto-Balance`
-                          : `⚠️ Exceeds total bill by ${sym}${Math.abs((numYourShare + totalFriendsEntered) - numAmount).toLocaleString('en-IN')}`}
+                          ? `${sym}${(numAmount - (numYourShare + totalFriendsEntered)).toLocaleString('en-IN')} unallocated · Tap Auto-balance`
+                          : `Exceeds total bill by ${sym}${Math.abs((numYourShare + totalFriendsEntered) - numAmount).toLocaleString('en-IN')}`}
                       </AppText>
                     </View>
                   )}
@@ -2356,7 +2477,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
           {tabMode === 'income' && (
             <View style={styles.section}>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-                <AppText style={styles.label}>SAVINGS GOALS</AppText>
+                <AppText style={styles.label}>Savings goals</AppText>
                 <TouchableOpacity
                   style={styles.inlineAddGoalBtn}
                   onPress={() => {
@@ -2366,7 +2487,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   activeOpacity={0.7}
                 >
                   <Plus size={12} color="#FF9D66" />
-                  <AppText style={styles.inlineAddGoalBtnText}>New Goal</AppText>
+                  <AppText style={styles.inlineAddGoalBtnText}>New goal</AppText>
                 </TouchableOpacity>
               </View>
 
@@ -2376,10 +2497,10 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   onPress={() => setShowNewGoalSheet(true)}
                   activeOpacity={0.75}
                 >
-                  <Sparkles size={16} color="#FF9D66" />
+                  <PiggyBank size={16} color="#FF9D66" strokeWidth={1.75} />
                   <View style={{ flex: 1 }}>
-                    <AppText style={styles.emptyGoalTitle}>Create your first Savings Goal</AppText>
-                    <AppText style={styles.emptyGoalSub}>e.g. 🚨 Emergency Fund or ✈️ Travel Savings</AppText>
+                    <AppText style={styles.emptyGoalTitle}>Create your first savings goal</AppText>
+                    <AppText style={styles.emptyGoalSub}>Emergency fund, travel, or upcoming purchases</AppText>
                   </View>
                   <Plus size={16} color="#FF9D66" />
                 </TouchableOpacity>
@@ -2480,11 +2601,11 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                     );
                   })}
 
-                  {/* Multi-Goal Split Summary */}
+                  {/* Multi-Goal Split Summary (50-50 Grid) */}
                   {numAmount > 0 && (
-                    <View style={styles.goalSplitSummaryBox}>
-                      <View style={styles.goalSummaryLine}>
-                        <AppText style={styles.goalSummaryLabel}>Total Goals Allocation:</AppText>
+                    <View style={styles.goalSplitSummaryRow}>
+                      <View style={styles.goalSplitSummaryTile}>
+                        <AppText style={styles.goalSummaryLabel}>Allocated to goals</AppText>
                         <AppText style={styles.goalSummaryValGreen}>
                           {sym}
                           {Object.entries(goalAllocations)
@@ -2492,8 +2613,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                             .toLocaleString('en-IN')}
                         </AppText>
                       </View>
-                      <View style={styles.goalSummaryLine}>
-                        <AppText style={styles.goalSummaryLabel}>Spendable Cash in Bank:</AppText>
+                      <View style={styles.goalSplitSummaryTile}>
+                        <AppText style={styles.goalSummaryLabel}>Left in bank</AppText>
                         <AppText style={styles.goalSummaryValWhite}>
                           {sym}
                           {Math.max(
@@ -2513,12 +2634,12 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
             </View>
           )}
 
-          {/* NOTES (OPTIONAL) */}
+          {/* NOTES (OPTIONAL) (100% Width) */}
           <View style={styles.section}>
-            <AppText style={styles.label}>EXTRA NOTES (OPTIONAL)</AppText>
+            <AppText style={styles.label}>Notes (optional)</AppText>
             <TextInput
               style={styles.textInput}
-              placeholder="Add details..."
+              placeholder="Add details"
               placeholderTextColor="#555866"
               value={note}
               onChangeText={setNote}
@@ -2526,14 +2647,14 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
             />
           </View>
 
-          {/* SUBSCRIPTION TOGGLE (For Expense Mode) */}
-          {tabMode === 'expense' && (
+          {/* SUBSCRIPTION TOGGLE (100% Card, 50-50 Inner Fields) */}
+          {!isVaultTx && tabMode === 'expense' && (
             <View style={styles.subscriptionCard}>
               <View style={styles.subHeaderRow}>
                 <View style={{ flex: 1 }}>
-                  <AppText style={styles.subTitle}>RECURRING SUBSCRIPTION</AppText>
+                  <AppText style={styles.subTitle}>Recurring subscription</AppText>
                   <AppText style={styles.subSubtitle}>
-                    Auto-track renewal dates & cost
+                    Track renewal dates and monthly cost
                   </AppText>
                 </View>
                 <Switch
@@ -2548,9 +2669,9 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
               </View>
 
               {isSubscription && (
-                <View style={styles.subFieldsStack}>
-                  <View style={styles.subFieldRow}>
-                    <AppText style={styles.subFieldLabel}>BILLING CYCLE</AppText>
+                <View style={styles.subFieldsHalfRow}>
+                  <View style={styles.subFieldCol}>
+                    <AppText style={styles.subFieldLabel}>Billing cycle</AppText>
                     <View style={styles.cycleSegment}>
                       <TouchableOpacity
                         style={[
@@ -2593,14 +2714,14 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                     </View>
                   </View>
 
-                  <View style={styles.subFieldRow}>
-                    <AppText style={styles.subFieldLabel}>NEXT BILL DATE</AppText>
+                  <View style={styles.subFieldCol}>
+                    <AppText style={styles.subFieldLabel}>Next bill date</AppText>
                     <TouchableOpacity
                       style={styles.nextDateBtn}
                       onPress={() => setShowNextBillDatePicker(true)}
                     >
                       <CalendarIcon size={14} color="#A0A5B5" />
-                      <AppText style={styles.nextDateBtnText}>
+                      <AppText style={styles.nextDateBtnText} numberOfLines={1}>
                         {format(nextBillDate, 'dd MMM yyyy')}
                       </AppText>
                     </TouchableOpacity>
@@ -2617,7 +2738,11 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
             activeOpacity={0.85}
           >
             <AppText style={styles.saveBtnText}>
-              {tabMode === 'expense'
+              {isVaultTx
+                ? isVaultDepositTx
+                  ? 'Update Goal Deposit'
+                  : 'Update Goal Withdrawal'
+                : tabMode === 'expense'
                 ? 'Save Expense'
                 : tabMode === 'income'
                 ? 'Save Income'
@@ -2646,16 +2771,16 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
             />
             <View style={styles.presetModalCard}>
               <View style={styles.presetModalHeader}>
-                <AppText style={styles.presetModalTitle}>NEW QUICK PRESET</AppText>
+                <AppText style={styles.presetModalTitle}>New quick preset</AppText>
                 <TouchableOpacity onPress={() => setShowAddPresetModal(false)}>
                   <X size={18} color="#A0A5B5" />
                 </TouchableOpacity>
               </View>
 
-              <AppText style={styles.modalFieldLabel}>PRESET LABEL</AppText>
+              <AppText style={styles.modalFieldLabel}>Preset label</AppText>
               <TextInput
                 style={styles.textInput}
-                placeholder="e.g. Cigarette Pack, Metro, Chai"
+                placeholder="e.g. Metro, Coffee, Groceries"
                 placeholderTextColor="#555866"
                 value={newPresetLabel}
                 onChangeText={setNewPresetLabel}
@@ -2663,20 +2788,20 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
               <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
                 <View style={{ flex: 1 }}>
-                  <AppText style={styles.modalFieldLabel}>EMOJI</AppText>
+                  <AppText style={styles.modalFieldLabel}>Icon</AppText>
                   <TextInput
                     style={styles.textInput}
-                    placeholder="🚬"
+                    placeholder="☕"
                     placeholderTextColor="#555866"
                     value={newPresetEmoji}
                     onChangeText={setNewPresetEmoji}
                   />
                 </View>
                 <View style={{ flex: 2 }}>
-                  <AppText style={styles.modalFieldLabel}>AMOUNT ({sym})</AppText>
+                  <AppText style={styles.modalFieldLabel}>Amount ({sym})</AppText>
                   <TextInput
-                    style={styles.textInput}
-                    placeholder="122"
+                    style={[styles.textInput, { fontVariant: ['tabular-nums'] }]}
+                    placeholder="120"
                     placeholderTextColor="#555866"
                     keyboardType="decimal-pad"
                     value={newPresetAmount}
@@ -2685,7 +2810,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                 </View>
               </View>
 
-              <AppText style={[styles.modalFieldLabel, { marginTop: 12 }]}>CATEGORY</AppText>
+              <AppText style={[styles.modalFieldLabel, { marginTop: 12 }]}>Category</AppText>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginVertical: 6 }}>
                 {getUserCategories(categories).map((c) => (
                   <TouchableOpacity
@@ -2696,7 +2821,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                       newPresetCatId === c.id && { borderColor: c.color, backgroundColor: `${c.color}25` },
                     ]}
                   >
-                    <AppText style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>
+                    <AppText style={{ color: '#EDEDED', fontSize: 12, fontWeight: '500' }}>
                       {c.name}
                     </AppText>
                   </TouchableOpacity>
@@ -2705,10 +2830,10 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
               <TouchableOpacity
                 style={styles.presetModalSaveBtn}
-                activeOpacity={0.8}
+                activeOpacity={0.85}
                 onPress={handleCreatePreset}
               >
-                <AppText style={styles.presetModalSaveBtnText}>Save Quick Preset</AppText>
+                <AppText style={styles.presetModalSaveBtnText}>Save preset</AppText>
               </TouchableOpacity>
             </View>
           </KeyboardAvoidingView>
@@ -2758,9 +2883,9 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
             />
             <View
               style={{
-                backgroundColor: '#1A1D23',
-                borderTopLeftRadius: 24,
-                borderTopRightRadius: 24,
+                backgroundColor: '#171920',
+                borderTopLeftRadius: 22,
+                borderTopRightRadius: 22,
                 padding: 20,
                 paddingBottom: Platform.OS === 'ios' ? 36 : 24,
                 borderTopWidth: 1,
@@ -2772,7 +2897,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   width: 36,
                   height: 4,
                   borderRadius: 2,
-                  backgroundColor: 'rgba(255, 255, 255, 0.2)',
+                  backgroundColor: 'rgba(255, 255, 255, 0.18)',
                   alignSelf: 'center',
                   marginBottom: 16,
                 }}
@@ -2785,8 +2910,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   marginBottom: 16,
                 }}
               >
-                <AppText style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800' }}>
-                  Create Savings Goal
+                <AppText style={{ color: '#EDEDED', fontSize: 17, fontWeight: '600' }}>
+                  Create savings goal
                 </AppText>
                 <TouchableOpacity
                   onPress={() => setShowNewGoalSheet(false)}
@@ -2794,40 +2919,21 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                     width: 30,
                     height: 30,
                     borderRadius: 15,
-                    backgroundColor: '#202330',
+                    backgroundColor: '#20232C',
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}
                 >
-                  <X size={16} color="#A0A5B5" />
+                  <X size={16} color="#8E919D" />
                 </TouchableOpacity>
               </View>
 
               <View style={{ marginBottom: 14, gap: 6 }}>
-                <AppText
-                  style={{
-                    color: '#7E8394',
-                    fontSize: 11,
-                    lineHeight: 15,
-                    fontWeight: '700',
-                    letterSpacing: 0.8,
-                    textTransform: 'uppercase',
-                  }}
-                >
-                  GOAL NAME
+                <AppText style={styles.inlineSheetFieldLabel}>
+                  Goal name
                 </AppText>
                 <TextInput
-                  style={{
-                    backgroundColor: '#202330',
-                    borderRadius: 14,
-                    paddingHorizontal: 14,
-                    height: 48,
-                    color: '#FFFFFF',
-                    fontSize: 14,
-                    fontWeight: '600',
-                    borderWidth: 1,
-                    borderColor: 'rgba(255, 255, 255, 0.08)',
-                  }}
+                  style={styles.inlineSheetInput}
                   placeholder="e.g. Emergency Fund, Goa Trip, MacBook"
                   placeholderTextColor="#555866"
                   value={inlineGoalName}
@@ -2835,37 +2941,34 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                 />
               </View>
 
-              <View style={{ marginBottom: 14, gap: 6 }}>
-                <AppText
-                  style={{
-                    color: '#7E8394',
-                    fontSize: 11,
-                    lineHeight: 15,
-                    fontWeight: '700',
-                    letterSpacing: 0.8,
-                    textTransform: 'uppercase',
-                  }}
-                >
-                  TARGET AMOUNT ({sym})
-                </AppText>
-                <TextInput
-                  style={{
-                    backgroundColor: '#202330',
-                    borderRadius: 14,
-                    paddingHorizontal: 14,
-                    height: 48,
-                    color: '#FFFFFF',
-                    fontSize: 14,
-                    fontWeight: '600',
-                    borderWidth: 1,
-                    borderColor: 'rgba(255, 255, 255, 0.08)',
-                  }}
-                  placeholder="e.g. 50000"
-                  placeholderTextColor="#555866"
-                  keyboardType="decimal-pad"
-                  value={inlineGoalTarget}
-                  onChangeText={setInlineGoalTarget}
-                />
+              <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
+                <View style={{ flex: 1, gap: 6 }}>
+                  <AppText style={styles.inlineSheetFieldLabel}>
+                    Target ({sym})
+                  </AppText>
+                  <TextInput
+                    style={styles.inlineSheetInput}
+                    placeholder="50000"
+                    placeholderTextColor="#555866"
+                    keyboardType="decimal-pad"
+                    value={inlineGoalTarget}
+                    onChangeText={setInlineGoalTarget}
+                  />
+                </View>
+
+                <View style={{ flex: 1, gap: 6 }}>
+                  <AppText style={styles.inlineSheetFieldLabel}>
+                    Monthly ({sym})
+                  </AppText>
+                  <TextInput
+                    style={styles.inlineSheetInput}
+                    placeholder="Optional (e.g. 3000)"
+                    placeholderTextColor="#555866"
+                    keyboardType="decimal-pad"
+                    value={inlineGoalMonthlyTarget}
+                    onChangeText={setInlineGoalMonthlyTarget}
+                  />
+                </View>
               </View>
 
               <TouchableOpacity
@@ -2874,9 +2977,9 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: 8,
-                  backgroundColor: '#FF9D66',
+                  backgroundColor: expenseColors.accentPeach,
                   paddingVertical: 14,
-                  borderRadius: 16,
+                  borderRadius: 14,
                 }}
                 onPress={() => {
                   const target = parseFloat(inlineGoalTarget);
@@ -2884,22 +2987,24 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                     Alert.alert('Invalid Goal', 'Please enter a goal name and target amount.');
                     return;
                   }
+                  const monthlyVal = parseFloat(inlineGoalMonthlyTarget);
                   addSavingsVault({
                     name: inlineGoalName.trim(),
                     emoji: inlineGoalEmoji,
                     targetAmount: target,
+                    monthlyTarget: !isNaN(monthlyVal) && monthlyVal > 0 ? monthlyVal : undefined,
                     color: inlineGoalColor,
                   });
                   Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
                   setShowNewGoalSheet(false);
                   setInlineGoalName('');
                   setInlineGoalTarget('');
+                  setInlineGoalMonthlyTarget('');
                 }}
                 activeOpacity={0.85}
               >
-                <Sparkles size={16} color="#0D0E12" />
-                <AppText style={{ color: '#0D0E12', fontSize: 14, fontWeight: '800' }}>
-                  Save Goal
+                <AppText style={{ color: '#101114', fontSize: 15, fontWeight: '600' }}>
+                  Save goal
                 </AppText>
               </TouchableOpacity>
             </View>
@@ -2925,9 +3030,9 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
             />
             <View
               style={{
-                backgroundColor: '#1A1D23',
-                borderTopLeftRadius: 24,
-                borderTopRightRadius: 24,
+                backgroundColor: '#171920',
+                borderTopLeftRadius: 22,
+                borderTopRightRadius: 22,
                 padding: 20,
                 paddingBottom: Platform.OS === 'ios' ? 36 : 24,
                 borderTopWidth: 1,
@@ -2939,7 +3044,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   width: 36,
                   height: 4,
                   borderRadius: 2,
-                  backgroundColor: 'rgba(255, 255, 255, 0.2)',
+                  backgroundColor: 'rgba(255, 255, 255, 0.18)',
                   alignSelf: 'center',
                   marginBottom: 16,
                 }}
@@ -2952,8 +3057,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   marginBottom: 16,
                 }}
               >
-                <AppText style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800' }}>
-                  Create Event / Trip Folder
+                <AppText style={{ color: '#EDEDED', fontSize: 17, fontWeight: '600' }}>
+                  Create event or trip folder
                 </AppText>
                 <TouchableOpacity
                   onPress={() => setShowNewFolderModal(false)}
@@ -2961,68 +3066,43 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                     width: 30,
                     height: 30,
                     borderRadius: 15,
-                    backgroundColor: '#202330',
+                    backgroundColor: '#20232C',
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}
                 >
-                  <X size={16} color="#A0A5B5" />
+                  <X size={16} color="#8E919D" />
                 </TouchableOpacity>
               </View>
 
               <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
-                <View style={{ width: 64 }}>
-                  <AppText
-                    style={{
-                      color: '#656A7B',
-                      fontSize: 10,
-                      fontWeight: '800',
-                      letterSpacing: 1,
-                      marginBottom: 6,
-                    }}
-                  >
-                    EMOJI
+                <View style={{ width: 68, gap: 6 }}>
+                  <AppText style={styles.inlineSheetFieldLabel}>
+                    Icon
                   </AppText>
                   <TextInput
                     style={{
-                      backgroundColor: '#101114',
-                      borderRadius: 14,
-                      paddingHorizontal: 12,
-                      paddingVertical: 12,
-                      color: '#FFFFFF',
+                      backgroundColor: '#20232C',
+                      borderRadius: 12,
+                      paddingHorizontal: 10,
+                      height: 44,
+                      color: '#EDEDED',
                       fontSize: 18,
                       textAlign: 'center',
                       borderWidth: 1,
-                      borderColor: 'rgba(255, 255, 255, 0.06)',
+                      borderColor: 'rgba(255, 255, 255, 0.07)',
                     }}
                     value={newFolderEmoji}
                     onChangeText={setNewFolderEmoji}
                   />
                 </View>
-                <View style={{ flex: 1 }}>
-                  <AppText
-                    style={{
-                      color: '#656A7B',
-                      fontSize: 10,
-                      fontWeight: '800',
-                      letterSpacing: 1,
-                      marginBottom: 6,
-                    }}
-                  >
-                    FOLDER / TRIP NAME
+                <View style={{ flex: 1, gap: 6 }}>
+                  <AppText style={styles.inlineSheetFieldLabel}>
+                    Folder or trip name
                   </AppText>
                   <TextInput
-                    style={{
-                      backgroundColor: '#101114',
-                      borderRadius: 14,
-                      paddingHorizontal: 14,
-                      paddingVertical: 12,
-                      color: '#FFFFFF',
-                      fontSize: 13,
-                      borderWidth: 1,
-                      borderColor: 'rgba(255, 255, 255, 0.06)',
-                    }}
-                    placeholder="e.g. Goa Trip, Birthday Bash, Hackathon"
+                    style={styles.inlineSheetInput}
+                    placeholder="e.g. Goa Trip, Birthday, Hackathon"
                     placeholderTextColor="#555866"
                     value={newFolderName}
                     onChangeText={setNewFolderName}
@@ -3036,9 +3116,9 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: 8,
-                  backgroundColor: '#FF9D66',
+                  backgroundColor: expenseColors.accentPeach,
                   paddingVertical: 14,
-                  borderRadius: 16,
+                  borderRadius: 14,
                 }}
                 onPress={() => {
                   if (!newFolderName.trim()) {
@@ -3054,9 +3134,9 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                 }}
                 activeOpacity={0.85}
               >
-                <Sparkles size={16} color="#0D0E12" />
-                <AppText style={{ color: '#0D0E12', fontSize: 14, fontWeight: '800' }}>
-                  Create & Select Folder
+                <Folder size={15} color="#101114" strokeWidth={1.75} />
+                <AppText style={{ color: '#101114', fontSize: 15, fontWeight: '600' }}>
+                  Create folder
                 </AppText>
               </TouchableOpacity>
             </View>
@@ -3083,41 +3163,41 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   style={[
                     styles.explanationIconWrap,
                     splitExplanationModal?.mode === 'all_equal'
-                      ? { backgroundColor: 'rgba(255, 157, 102, 0.15)' }
+                      ? { backgroundColor: 'rgba(248, 177, 149, 0.14)' }
                       : splitExplanationModal?.mode === 'they_owe'
-                      ? { backgroundColor: 'rgba(169, 223, 191, 0.15)' }
-                      : { backgroundColor: 'rgba(157, 198, 235, 0.15)' },
+                      ? { backgroundColor: 'rgba(169, 223, 191, 0.14)' }
+                      : { backgroundColor: 'rgba(157, 198, 235, 0.14)' },
                   ]}
                 >
                   {splitExplanationModal?.mode === 'all_equal' ? (
-                    <Zap size={20} color="#FF9D66" />
+                    <Zap size={18} color={expenseColors.accentPeach} strokeWidth={1.75} />
                   ) : splitExplanationModal?.mode === 'they_owe' ? (
-                    <Users size={20} color="#A9DFBF" />
+                    <Users size={18} color="#A9DFBF" strokeWidth={1.75} />
                   ) : (
-                    <RefreshCw size={20} color="#9DC6EB" />
+                    <RefreshCw size={18} color="#9DC6EB" strokeWidth={1.75} />
                   )}
                 </View>
                 <View style={{ flex: 1 }}>
                   <AppText style={styles.explanationTitle}>
                     {splitExplanationModal?.mode === 'all_equal'
-                      ? 'ALL EQUAL SPLIT'
+                      ? 'All equal split'
                       : splitExplanationModal?.mode === 'they_owe'
-                      ? 'THEY OWE ALL'
-                      : 'AUTO-BALANCE'}
+                      ? 'They owe all'
+                      : 'Auto-balance'}
                   </AppText>
                   <AppText style={styles.explanationTagline}>
                     {splitExplanationModal?.mode === 'all_equal'
                       ? 'Lossless integer remainder division'
                       : splitExplanationModal?.mode === 'they_owe'
                       ? 'You paid full · 100% friend share'
-                      : 'Real-time itemized remainder calculation'}
+                      : 'Live itemized remainder calculation'}
                   </AppText>
                 </View>
                 <TouchableOpacity
                   style={styles.explanationCloseBtn}
                   onPress={() => setSplitExplanationModal(null)}
                 >
-                  <X size={16} color="#A2AEBB" />
+                  <X size={16} color="#8E919D" />
                 </TouchableOpacity>
               </View>
 
@@ -3125,20 +3205,20 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
               <View style={styles.explanationCard}>
                 <AppText style={styles.explanationText}>
                   {splitExplanationModal?.mode === 'all_equal'
-                    ? 'Divides the total bill equally among everyone including you. Odd pennies (like ₹1,000 / 3) are distributed losslessly as ₹334, ₹333, ₹333 so zero money is lost in fractions.'
+                    ? 'Divides the total bill equally among everyone including you. Odd remainder units are distributed losslessly so no amount is lost in fractions.'
                     : splitExplanationModal?.mode === 'they_owe'
-                    ? 'Sets your personal share to ₹0 and divides 100% of the bill equally among your friends. Ideal when purchasing concert tickets, booking cabs, or ordering food solely for friends.'
-                    : 'Calculates your share automatically as (Total Bill − Friends\' Shares). Enter what each friend ordered individually, and the engine fills in your remaining share in real-time.'}
+                    ? 'Sets your personal share to zero and divides 100% of the bill equally among your friends.'
+                    : 'Calculates your share automatically as Total minus Friends\' Shares as you enter individual items.'}
                 </AppText>
 
                 <View style={styles.explanationExampleBox}>
-                  <AppText style={styles.explanationExampleTitle}>EXAMPLE FORMULA</AppText>
+                  <AppText style={styles.explanationExampleTitle}>Example formula</AppText>
                   <AppText style={styles.explanationExampleMath}>
                     {splitExplanationModal?.mode === 'all_equal'
                       ? `${sym}3,000 ÷ 3 people = ${sym}1,000 each`
                       : splitExplanationModal?.mode === 'they_owe'
-                      ? `You: ${sym}0  •  Friends: 100% of bill`
-                      : `My Share = Total Bill − (Friend 1 + Friend 2)`}
+                      ? `You: ${sym}0 · Friends: 100% of bill`
+                      : `Your share = Total − Friends' shares`}
                   </AppText>
                 </View>
               </View>
@@ -3150,7 +3230,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                   setSplitExplanationModal(null);
                 }}
               >
-                <AppText style={styles.explanationDismissText}>Got It</AppText>
+                <AppText style={styles.explanationDismissText}>Got it</AppText>
               </TouchableOpacity>
             </View>
           </View>
@@ -3221,41 +3301,42 @@ const styles = StyleSheet.create({
   // ── Mode Switcher Segment ──
   typeSegment: {
     flexDirection: 'row',
-    backgroundColor: '#1A1D23',
-    borderRadius: 16,
+    backgroundColor: '#171920',
+    borderRadius: 14,
     padding: 4,
     gap: 4,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   typeBtn: {
     flex: 1,
-    paddingVertical: 10,
+    paddingVertical: 9,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 12,
+    borderRadius: 10,
   },
   typeBtnActive: {
-    backgroundColor: '#FF9D66',
+    backgroundColor: expenseColors.accentPeach,
   },
   typeBtnText: {
-    color: '#7E8394',
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.3,
+    color: '#8E919D',
+    fontSize: 13,
+    fontWeight: '500',
   },
   typeBtnTextActive: {
     color: '#101114',
-    fontWeight: '800',
+    fontWeight: '600',
   },
 
-  // ── Debt Subsegment ──
+  // ── Debt Subsegment (50-50) ──
   debtSegment: {
     flexDirection: 'row',
-    backgroundColor: '#1A1D23',
+    backgroundColor: '#171920',
     borderRadius: 14,
     padding: 4,
-    gap: 6,
+    gap: 4,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   debtSubBtn: {
     flex: 1,
@@ -3267,25 +3348,25 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   debtSubBtnActive: {
-    backgroundColor: '#FF9D66',
+    backgroundColor: expenseColors.accentPeach,
   },
   debtSubBtnText: {
-    color: '#7E8394',
-    fontSize: 10,
-    fontWeight: '700',
+    color: '#8E919D',
+    fontSize: 12,
+    fontWeight: '500',
   },
   debtSubBtnTextActive: {
     color: '#101114',
-    fontWeight: '800',
+    fontWeight: '600',
   },
 
   // ── Quick Log Presets Bar ──
   presetSection: {
-    backgroundColor: '#1A1D23',
-    borderRadius: 18,
+    backgroundColor: '#171920',
+    borderRadius: 16,
     padding: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255, 157, 102, 0.15)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   presetScroll: {
     flexDirection: 'row',
@@ -3295,42 +3376,42 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#232633',
+    backgroundColor: '#20232C',
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 12,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   presetEmoji: {
-    fontSize: 18,
+    fontSize: 16,
   },
   presetLabel: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '700',
+    color: '#EDEDED',
+    fontSize: 12,
+    fontWeight: '500',
   },
   presetAmt: {
-    color: '#FF9D66',
-    fontSize: 11,
-    fontWeight: '800',
+    color: expenseColors.accentPeach,
+    fontSize: 12,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
 
   // ── Hero Amount Card ──
   heroAmountCard: {
-    backgroundColor: '#1A1D23',
-    borderRadius: 20,
+    backgroundColor: '#171920',
+    borderRadius: 16,
     paddingVertical: 20,
     paddingHorizontal: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
     alignItems: 'center',
   },
   heroAmountLabel: {
-    color: '#7E8394',
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1.2,
+    color: '#8E919D',
+    fontSize: 12,
+    fontWeight: '500',
     marginBottom: 8,
   },
   heroAmountRow: {
@@ -3342,20 +3423,21 @@ const styles = StyleSheet.create({
     minHeight: 52,
   },
   heroCurrency: {
-    color: '#FF9D66',
+    color: expenseColors.accentPeach,
     fontSize: 32,
     lineHeight: 40,
-    fontWeight: '800',
+    fontWeight: '600',
     marginRight: 6,
     includeFontPadding: false,
     textAlignVertical: 'center',
     paddingTop: 2,
   },
   heroAmountInput: {
-    color: '#FFFFFF',
+    color: '#EDEDED',
     fontSize: 38,
     lineHeight: 46,
-    fontWeight: '800',
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
     minWidth: 80,
     textAlign: 'left',
     paddingVertical: 0,
@@ -3383,76 +3465,81 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   frequentAmountChip: {
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    backgroundColor: '#20232C',
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 6,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   frequentAmountChipSelected: {
-    backgroundColor: 'rgba(255, 157, 102, 0.18)',
-    borderColor: '#FF9D66',
+    backgroundColor: 'rgba(248, 177, 149, 0.14)',
+    borderColor: expenseColors.accentPeach,
   },
   frequentAmountChipText: {
-    color: '#A0A5B5',
-    fontSize: 11,
-    fontWeight: '700',
+    color: '#A2A5B0',
+    fontSize: 12,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
   },
   frequentAmountChipTextSelected: {
-    color: '#FF9D66',
-    fontWeight: '800',
+    color: expenseColors.accentPeach,
+    fontWeight: '600',
   },
 
   // ── Transfer Hero Card ──
   transferHeroCard: {
-    backgroundColor: '#1A1D23',
-    borderRadius: 20,
+    backgroundColor: '#171920',
+    borderRadius: 16,
     padding: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255, 157, 102, 0.25)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
     gap: 12,
   },
   transferHeroHeader: {
-    gap: 3,
+    gap: 2,
   },
   transferHeroTitle: {
-    color: '#FF9D66',
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.8,
+    color: '#EDEDED',
+    fontSize: 14,
+    fontWeight: '600',
   },
   transferHeroSubtitle: {
-    color: '#7E8394',
-    fontSize: 11,
+    color: '#8E919D',
+    fontSize: 12,
   },
   transferDropdownRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 6,
+    gap: 8,
     alignSelf: 'stretch',
     width: '100%',
   },
-  transferSelectBox: {
+  transferColumn: {
     flex: 1,
     minWidth: 0,
-    backgroundColor: '#232633',
-    borderRadius: 14,
-    padding: 10,
+  },
+  transferSelectBox: {
+    width: '100%',
+    alignSelf: 'stretch',
+    height: 62,
+    minHeight: 62,
+    backgroundColor: '#20232C',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
     justifyContent: 'center',
     overflow: 'hidden',
   },
   creditCardSelectBox: {
-    borderColor: 'rgba(231, 76, 60, 0.4)',
+    borderColor: 'rgba(244, 139, 139, 0.35)',
   },
   transferBoxLabel: {
-    color: '#7E8394',
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 0.6,
+    color: '#8E919D',
+    fontSize: 11,
+    fontWeight: '500',
     marginBottom: 4,
   },
   transferBoxContent: {
@@ -3466,43 +3553,42 @@ const styles = StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 6,
     flexShrink: 0,
   },
   transferBoxAccountName: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '800',
+    color: '#EDEDED',
+    fontSize: 13,
+    fontWeight: '600',
     flex: 1,
     minWidth: 0,
     flexShrink: 1,
   },
   transferBoxPlaceholder: {
-    color: '#7E8394',
-    fontWeight: '600',
+    color: '#8E919D',
+    fontWeight: '500',
   },
   transferArrowWrap: {
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: 'rgba(255, 157, 102, 0.15)',
+    backgroundColor: 'rgba(157, 198, 235, 0.12)',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
-    marginHorizontal: 2,
   },
   transferHeroFooter: {
     borderTopWidth: 1,
     borderTopColor: 'rgba(255, 255, 255, 0.06)',
-    paddingTop: 8,
+    paddingTop: 10,
   },
   transferExplainText: {
-    color: '#9CA3AF',
-    fontSize: 11,
-    lineHeight: 16,
+    color: '#8E919D',
+    fontSize: 12,
+    lineHeight: 17,
   },
 
   // ── Sections & Inputs ──
@@ -3511,10 +3597,9 @@ const styles = StyleSheet.create({
     alignSelf: 'stretch',
   },
   label: {
-    color: '#8E919D',
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.8,
+    color: '#A2A5B0',
+    fontSize: 12,
+    fontWeight: '500',
   },
   labelRowBetween: {
     flexDirection: 'row',
@@ -3536,20 +3621,20 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   textInput: {
-    backgroundColor: '#1A1D23',
-    borderRadius: 14,
+    backgroundColor: '#171920',
+    borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    color: '#FFFFFF',
+    color: '#EDEDED',
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '500',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.07)',
     textAlignVertical: 'center',
     includeFontPadding: false,
   },
 
-  // ── Native Side-by-Side Dropdown Controls (Apple Liquid UI) ──
+  // ── Native Side-by-Side Dropdown Controls (50/50) ──
   sideBySideRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -3565,23 +3650,23 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#1A1D23',
-    borderRadius: 14,
+    backgroundColor: '#171920',
+    borderRadius: 12,
     paddingHorizontal: 12,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
     height: 54,
     minHeight: 54,
     width: '100%',
     alignSelf: 'stretch',
   },
   dropdownTriggerActive: {
-    borderColor: '#FF9D66',
-    backgroundColor: '#1C1F2D',
+    borderColor: expenseColors.accentPeach,
+    backgroundColor: '#1B1E27',
   },
   dropdownTriggerLocked: {
     opacity: 0.9,
-    backgroundColor: '#181A22',
+    backgroundColor: '#15171D',
     borderColor: 'rgba(255, 255, 255, 0.05)',
   },
   dropdownTriggerLeft: {
@@ -3594,22 +3679,22 @@ const styles = StyleSheet.create({
   dropdownIconCircle: {
     width: 28,
     height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 10,
+    backgroundColor: '#20232C',
     alignItems: 'center',
     justifyContent: 'center',
   },
   dropdownTriggerValue: {
-    color: '#FFFFFF',
-    fontSize: 11.5,
-    fontWeight: '800',
-    letterSpacing: 0.3,
+    color: '#EDEDED',
+    fontSize: 13,
+    fontWeight: '600',
     flexShrink: 1,
   },
   dropdownTriggerSub: {
-    color: '#7E8394',
-    fontSize: 9.5,
-    fontWeight: '600',
+    color: '#8E919D',
+    fontSize: 11,
+    fontWeight: '400',
+    fontVariant: ['tabular-nums'],
     marginTop: 1,
   },
 
@@ -3621,25 +3706,26 @@ const styles = StyleSheet.create({
   },
   dateQuickChip: {
     paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingVertical: 11,
     borderRadius: 12,
-    backgroundColor: '#1A1D23',
+    backgroundColor: '#171920',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   dateQuickChipActive: {
-    backgroundColor: 'rgba(255, 157, 102, 0.15)',
-    borderColor: '#FF9D66',
+    backgroundColor: 'rgba(248, 177, 149, 0.14)',
+    borderColor: expenseColors.accentPeach,
   },
   dateQuickChipText: {
-    color: '#A0A5B5',
-    fontSize: 12,
-    fontWeight: '700',
+    color: '#8E919D',
+    fontSize: 13,
+    fontWeight: '500',
   },
   dateQuickChipTextActive: {
-    color: '#FF9D66',
+    color: expenseColors.accentPeach,
+    fontWeight: '600',
   },
   datePickerTriggerBtn: {
     flex: 1,
@@ -3647,57 +3733,61 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 12,
-    paddingVertical: 12,
+    paddingVertical: 11,
     borderRadius: 12,
-    backgroundColor: '#1A1D23',
+    backgroundColor: '#171920',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
     gap: 6,
   },
   datePickerTriggerBtnActive: {
-    backgroundColor: 'rgba(255, 157, 102, 0.15)',
-    borderColor: '#FF9D66',
+    backgroundColor: 'rgba(248, 177, 149, 0.14)',
+    borderColor: expenseColors.accentPeach,
   },
   datePickerTriggerText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '700',
+    color: '#EDEDED',
+    fontSize: 13,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
     flex: 1,
   },
   datePickerTriggerTextActive: {
-    color: '#FF9D66',
+    color: expenseColors.accentPeach,
+    fontWeight: '600',
   },
   noAccountWarningCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#211816',
+    backgroundColor: '#171920',
     borderRadius: 14,
     padding: 12,
     gap: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(248, 177, 149, 0.25)',
   },
   noAccountWarningTitle: {
-    color: '#FF9D66',
-    fontSize: 12,
-    fontWeight: '800',
+    color: expenseColors.accentPeach,
+    fontSize: 13,
+    fontWeight: '600',
   },
   noAccountWarningSub: {
-    color: '#A0A5B5',
-    fontSize: 11,
-    lineHeight: 15,
+    color: '#8E919D',
+    fontSize: 12,
+    lineHeight: 16,
   },
   addAccountWarningBtn: {
-    backgroundColor: '#FF9D66',
+    backgroundColor: expenseColors.accentPeach,
     paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
+    paddingVertical: 7,
+    borderRadius: 10,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
   },
   addAccountWarningBtnText: {
     color: '#101114',
-    fontSize: 11,
-    fontWeight: '800',
+    fontSize: 12,
+    fontWeight: '600',
   },
 
   // ── Prominent Date Card ──
@@ -3705,12 +3795,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#1A1D23',
+    backgroundColor: '#171920',
     borderRadius: 16,
     paddingHorizontal: 14,
     paddingVertical: 12,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   dateCardLeft: {
     flexDirection: 'row',
@@ -3720,41 +3810,41 @@ const styles = StyleSheet.create({
   dateIconWrap: {
     width: 34,
     height: 34,
-    borderRadius: 17,
-    backgroundColor: 'rgba(255, 157, 102, 0.15)',
+    borderRadius: 10,
+    backgroundColor: '#20232C',
     alignItems: 'center',
     justifyContent: 'center',
   },
   dateCardSub: {
-    color: '#7E8394',
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.8,
+    color: '#8E919D',
+    fontSize: 11,
+    fontWeight: '500',
   },
   dateCardMain: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
+    color: '#EDEDED',
+    fontSize: 14,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
     marginTop: 2,
   },
   dateChangeBadge: {
-    backgroundColor: 'rgba(255, 157, 102, 0.12)',
+    backgroundColor: '#20232C',
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 10,
+    borderRadius: 8,
     borderWidth: 1,
-    borderColor: 'rgba(255, 157, 102, 0.25)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   dateChangeBadgeText: {
-    color: '#FF9D66',
-    fontSize: 11,
-    fontWeight: '700',
+    color: expenseColors.accentPeach,
+    fontSize: 12,
+    fontWeight: '500',
   },
 
   // ── Goal Funding Card ──
   goalFundContainer: {
-    backgroundColor: '#1A1D23',
-    borderRadius: 18,
+    backgroundColor: '#171920',
+    borderRadius: 16,
     padding: 14,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.07)',
@@ -3766,10 +3856,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   goalFundToggleTitle: {
-    color: '#D1D5DB',
-    fontSize: 12,
-    fontFamily: 'PlusJakartaSans-SemiBold',
-    letterSpacing: 0.5,
+    color: '#EDEDED',
+    fontSize: 14,
+    fontWeight: '600',
   },
   goalFundToggleSubtitle: {
     color: '#8E919D',
@@ -3879,8 +3968,8 @@ const styles = StyleSheet.create({
 
   // ── Split Bill Card ──
   splitBillContainer: {
-    backgroundColor: '#1A1D23',
-    borderRadius: 18,
+    backgroundColor: '#171920',
+    borderRadius: 16,
     padding: 14,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.07)',
@@ -3891,8 +3980,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   splitToggleCard: {
-    backgroundColor: '#1A1D23',
-    borderRadius: 18,
+    backgroundColor: '#171920',
+    borderRadius: 16,
     padding: 14,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.07)',
@@ -3911,18 +4000,19 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: 'rgba(255, 157, 102, 0.15)',
+    backgroundColor: 'rgba(248, 177, 149, 0.14)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   splitToggleTitle: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '800',
+    color: '#EDEDED',
+    fontSize: 14,
+    fontWeight: '600',
   },
   splitToggleSubtitle: {
-    color: '#7E8394',
-    fontSize: 11,
+    color: '#8E919D',
+    fontSize: 12,
+    marginTop: 1,
   },
   splitBody: {
     marginTop: 14,
@@ -3942,54 +4032,87 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
-    backgroundColor: '#1C1F2B',
-    paddingVertical: 7,
+    backgroundColor: '#20232C',
+    paddingVertical: 8,
     paddingHorizontal: 8,
-    borderRadius: 8,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   smartSplitPresetText: {
     color: '#D1D5DB',
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
+  },
+  splitHalfRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  splitHalfCard: {
+    flex: 1,
+    backgroundColor: '#20232C',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.07)',
+    gap: 4,
+  },
+  splitHalfCardMuted: {
+    flex: 1,
+    backgroundColor: '#13151B',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+    justifyContent: 'space-between',
+    gap: 4,
   },
   splitShareRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#232633',
+    backgroundColor: '#20232C',
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   splitShareLabel: {
-    color: '#FF9D66',
+    color: expenseColors.accentPeach,
     fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.6,
+    fontWeight: '600',
   },
   splitShareInput: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '800',
-    minWidth: 80,
-    textAlign: 'right',
+    color: '#EDEDED',
+    fontSize: 16,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
     paddingVertical: 0,
+  },
+  splitFriendsOweLabel: {
+    color: '#8E919D',
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  splitFriendsOweValue: {
+    color: expenseColors.accentGreen,
+    fontSize: 16,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   splitFriendsHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 4,
+    marginTop: 2,
   },
   splitFriendsLabel: {
-    color: '#7E8394',
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.6,
+    color: '#8E919D',
+    fontSize: 12,
+    fontWeight: '500',
   },
   splitEquallyBtn: {
     flexDirection: 'row',
@@ -4012,38 +4135,39 @@ const styles = StyleSheet.create({
   },
   splitFriendNameInput: {
     flex: 1,
-    backgroundColor: '#232633',
+    backgroundColor: '#20232C',
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    color: '#FFFFFF',
+    color: '#EDEDED',
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '500',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   splitFriendAmtWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#232633',
+    backgroundColor: '#20232C',
     borderRadius: 12,
     paddingHorizontal: 10,
     paddingVertical: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
     width: 100,
   },
   splitFriendAmtSym: {
     color: expenseColors.accentGreen,
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: '600',
     marginRight: 4,
   },
   splitFriendAmtInput: {
     flex: 1,
-    color: '#FFFFFF',
+    color: '#EDEDED',
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
     paddingVertical: 0,
     textAlign: 'right',
   },
@@ -4051,7 +4175,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: 'rgba(255, 114, 94, 0.15)',
+    backgroundColor: 'rgba(244, 139, 139, 0.12)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -4060,23 +4184,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 8,
+    paddingVertical: 9,
     borderRadius: 10,
     borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: 'rgba(255, 157, 102, 0.4)',
-    backgroundColor: 'rgba(255, 157, 102, 0.05)',
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: '#20232C',
   },
   addFriendRowBtnText: {
-    color: '#FF9D66',
-    fontSize: 11,
-    fontWeight: '700',
+    color: expenseColors.accentPeach,
+    fontSize: 12,
+    fontWeight: '600',
   },
   splitSummaryBox: {
+    flexDirection: 'row',
     borderRadius: 10,
     paddingVertical: 8,
     paddingHorizontal: 12,
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
     borderWidth: 1,
   },
   splitSummaryBalanced: {
@@ -4110,24 +4236,61 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#1E2029',
+    backgroundColor: '#171920',
     borderRadius: 14,
     padding: 14,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
+  },
+  vaultBannerCard: {
+    backgroundColor: '#171920',
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.07)',
+  },
+  vaultBannerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  vaultBannerIconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: 'rgba(140, 217, 200, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  vaultBannerEyebrow: {
+    color: '#8CD9C8',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  vaultBannerTitle: {
+    color: '#EDEDED',
+    fontSize: 15,
+    fontWeight: '600',
+    marginTop: 1,
+  },
+  vaultBannerSubtitle: {
+    color: '#8E919D',
+    fontSize: 12,
+    fontWeight: '400',
+    marginTop: 2,
+    lineHeight: 16,
   },
   allocatedMonthTitle: {
     color: '#8E919D',
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.8,
+    fontSize: 11,
+    fontWeight: '500',
   },
   allocatedMonthSubtitle: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '600',
+    color: '#EDEDED',
+    fontSize: 13,
+    fontWeight: '500',
     marginTop: 2,
-    lineHeight: 16,
+    lineHeight: 17,
   },
 
   // ── Split Explanation Bottom Modal (Frosted Sheet) ──
@@ -4137,9 +4300,9 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   explanationSheet: {
-    backgroundColor: '#181A24',
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
+    backgroundColor: '#171920',
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
     padding: 20,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
@@ -4151,75 +4314,74 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   explanationIconWrap: {
-    width: 42,
-    height: 42,
+    width: 40,
+    height: 40,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   explanationTitle: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '800',
-    letterSpacing: 0.4,
+    color: '#EDEDED',
+    fontSize: 16,
+    fontWeight: '600',
   },
   explanationTagline: {
     color: '#8E919D',
-    fontSize: 11,
+    fontSize: 12,
     marginTop: 2,
   },
   explanationCloseBtn: {
     width: 30,
     height: 30,
     borderRadius: 15,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    backgroundColor: '#20232C',
     alignItems: 'center',
     justifyContent: 'center',
   },
   explanationCard: {
-    backgroundColor: '#202330',
-    borderRadius: 16,
-    padding: 16,
+    backgroundColor: '#20232C',
+    borderRadius: 14,
+    padding: 14,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.06)',
-    gap: 14,
+    gap: 12,
   },
   explanationText: {
     color: '#D1D5DB',
     fontSize: 13,
     lineHeight: 19,
-    fontWeight: '500',
+    fontWeight: '400',
   },
   explanationExampleBox: {
-    backgroundColor: '#161822',
+    backgroundColor: '#171920',
     borderRadius: 10,
     padding: 12,
     gap: 4,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.04)',
+    borderColor: 'rgba(255, 255, 255, 0.05)',
   },
   explanationExampleTitle: {
-    color: '#FF9D66',
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.6,
+    color: expenseColors.accentPeach,
+    fontSize: 11,
+    fontWeight: '600',
   },
   explanationExampleMath: {
-    color: '#FFFFFF',
+    color: '#EDEDED',
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
   },
   explanationDismissBtn: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: expenseColors.accentPeach,
     paddingVertical: 13,
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
   explanationDismissText: {
-    color: '#0D0E12',
+    color: '#101114',
     fontSize: 14,
-    fontWeight: '800',
+    fontWeight: '600',
   },
 
   // ── Date & Tags ──
@@ -4267,8 +4429,8 @@ const styles = StyleSheet.create({
 
   // ── Subscription ──
   subscriptionCard: {
-    backgroundColor: '#1A1D23',
-    borderRadius: 18,
+    backgroundColor: '#171920',
+    borderRadius: 16,
     padding: 14,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.07)',
@@ -4279,88 +4441,90 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   subTitle: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 0.6,
+    color: '#EDEDED',
+    fontSize: 14,
+    fontWeight: '600',
   },
   subSubtitle: {
-    color: '#7E8394',
-    fontSize: 11,
+    color: '#8E919D',
+    fontSize: 12,
+    marginTop: 1,
   },
-  subFieldsStack: {
+  subFieldsHalfRow: {
     marginTop: 12,
     borderTopWidth: 1,
     borderTopColor: 'rgba(255, 255, 255, 0.06)',
     paddingTop: 12,
-    gap: 12,
-  },
-  subFieldRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 10,
+  },
+  subFieldCol: {
+    flex: 1,
+    gap: 6,
   },
   subFieldLabel: {
-    color: '#7E8394',
-    fontSize: 10,
-    fontWeight: '800',
+    color: '#8E919D',
+    fontSize: 11,
+    fontWeight: '500',
   },
   cycleSegment: {
     flexDirection: 'row',
-    backgroundColor: '#232633',
+    backgroundColor: '#20232C',
     borderRadius: 10,
-    padding: 2,
+    padding: 3,
+    height: 38,
+    alignItems: 'center',
   },
   cycleBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    flex: 1,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: 8,
   },
   cycleBtnActive: {
-    backgroundColor: '#FF9D66',
+    backgroundColor: expenseColors.accentPeach,
   },
   cycleBtnText: {
-    color: '#7E8394',
-    fontSize: 11,
-    fontWeight: '700',
+    color: '#8E919D',
+    fontSize: 12,
+    fontWeight: '500',
   },
   cycleBtnTextActive: {
     color: '#101114',
-    fontWeight: '800',
+    fontWeight: '600',
   },
   nextDateBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
-    backgroundColor: '#232633',
+    backgroundColor: '#20232C',
+    height: 38,
     paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
   },
   nextDateBtnText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '700',
+    color: '#EDEDED',
+    fontSize: 12,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
   },
 
   // ── Save Button ──
   saveBtn: {
-    borderRadius: 18,
-    paddingVertical: 16,
+    borderRadius: 14,
+    paddingVertical: 15,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 8,
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
   },
   saveBtnText: {
     color: '#101114',
-    fontSize: 14,
-    fontWeight: '800',
-    letterSpacing: 0.8,
+    fontSize: 15,
+    fontWeight: '600',
   },
 
   // ── Modals & Sheets ──
@@ -4373,11 +4537,11 @@ const styles = StyleSheet.create({
   },
   presetModalCard: {
     width: '100%',
-    backgroundColor: '#1A1D23',
-    borderRadius: 22,
+    backgroundColor: '#171920',
+    borderRadius: 20,
     padding: 18,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
   presetModalHeader: {
     flexDirection: 'row',
@@ -4386,46 +4550,44 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   presetModalTitle: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '800',
-    letterSpacing: 0.8,
+    color: '#EDEDED',
+    fontSize: 16,
+    fontWeight: '600',
   },
   modalFieldLabel: {
-    color: '#7E8394',
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.6,
+    color: '#8E919D',
+    fontSize: 12,
+    fontWeight: '500',
     marginBottom: 4,
   },
   modalCatChip: {
-    backgroundColor: '#232633',
+    backgroundColor: '#20232C',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   presetModalSaveBtn: {
-    backgroundColor: '#FF9D66',
-    borderRadius: 14,
+    backgroundColor: expenseColors.accentPeach,
+    borderRadius: 12,
     paddingVertical: 12,
     alignItems: 'center',
     marginTop: 14,
   },
   presetModalSaveBtnText: {
     color: '#101114',
-    fontSize: 13,
-    fontWeight: '800',
+    fontSize: 14,
+    fontWeight: '600',
   },
 
   pickerModalContent: {
     width: '100%',
-    backgroundColor: '#1A1D23',
-    borderRadius: 22,
+    backgroundColor: '#171920',
+    borderRadius: 20,
     padding: 18,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
   pickerModalHeader: {
     flexDirection: 'row',
@@ -4434,9 +4596,9 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   pickerModalTitle: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '800',
+    color: '#EDEDED',
+    fontSize: 15,
+    fontWeight: '600',
   },
   pickerAccountList: {
     gap: 8,
@@ -4445,9 +4607,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#232633',
+    backgroundColor: '#20232C',
     padding: 12,
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.06)',
   },
@@ -4466,23 +4628,22 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   pickerAccountName: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '800',
+    color: '#EDEDED',
+    fontSize: 13,
+    fontWeight: '600',
   },
   pickerAccountType: {
-    color: '#7E8394',
+    color: '#8E919D',
     fontSize: 11,
   },
   pickerOppositeNotice: {
-    color: '#7E8394',
-    fontSize: 10,
-    fontStyle: 'italic',
+    color: '#8E919D',
+    fontSize: 11,
   },
 
   // ── Multi-Goal Split Allocation Styles ──
@@ -4490,52 +4651,51 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(255, 157, 102, 0.12)',
-    paddingHorizontal: 8,
+    backgroundColor: '#20232C',
+    paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: 'rgba(255, 157, 102, 0.25)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   inlineAddGoalBtnText: {
-    color: '#FF9D66',
+    color: expenseColors.accentPeach,
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   emptyGoalPromptCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: '#1A1D23',
-    borderRadius: 16,
+    backgroundColor: '#171920',
+    borderRadius: 14,
     padding: 14,
     borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: 'rgba(255, 157, 102, 0.35)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   emptyGoalTitle: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '700',
+    color: '#EDEDED',
+    fontSize: 13,
+    fontWeight: '600',
     marginBottom: 2,
   },
   emptyGoalSub: {
-    color: '#7E8394',
-    fontSize: 11,
+    color: '#8E919D',
+    fontSize: 12,
   },
   goalAllocationsContainer: {
     gap: 8,
   },
   goalAllocCard: {
-    backgroundColor: '#1A1D23',
-    borderRadius: 16,
+    backgroundColor: '#171920',
+    borderRadius: 14,
     padding: 12,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   goalAllocCardActive: {
     borderColor: 'rgba(169, 223, 191, 0.4)',
-    backgroundColor: '#1E232B',
+    backgroundColor: '#1B1F27',
   },
   goalAllocHeaderRow: {
     flexDirection: 'row',
@@ -4565,19 +4725,21 @@ const styles = StyleSheet.create({
     fontSize: 18,
   },
   goalAllocName: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '700',
+    color: '#EDEDED',
+    fontSize: 13,
+    fontWeight: '600',
   },
   goalAllocMeta: {
-    color: '#7E8394',
-    fontSize: 10,
+    color: '#8E919D',
+    fontSize: 11,
+    fontVariant: ['tabular-nums'],
     marginTop: 1,
   },
   goalAllocStatus: {
     color: '#656A7B',
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
   },
   goalAllocInputSection: {
     marginTop: 10,
@@ -4588,23 +4750,24 @@ const styles = StyleSheet.create({
   goalInputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#101114',
-    borderRadius: 12,
+    backgroundColor: '#20232C',
+    borderRadius: 10,
     paddingHorizontal: 12,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   goalInputPrefix: {
     color: '#A9DFBF',
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '600',
     marginRight: 6,
   },
   goalAmountInput: {
     flex: 1,
-    color: '#FFFFFF',
+    color: '#EDEDED',
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
     paddingVertical: 8,
   },
   goalQuickPercentRow: {
@@ -4626,33 +4789,52 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
   },
-  goalSplitSummaryBox: {
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
-    borderRadius: 14,
+  inlineSheetFieldLabel: {
+    color: '#8E919D',
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  inlineSheetInput: {
+    backgroundColor: '#20232C',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 44,
+    color: '#EDEDED',
+    fontSize: 14,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.07)',
+  },
+  goalSplitSummaryRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 4,
+  },
+  goalSplitSummaryTile: {
+    flex: 1,
+    backgroundColor: '#171920',
+    borderRadius: 12,
     padding: 12,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.06)',
-    gap: 6,
-    marginTop: 4,
-  },
-  goalSummaryLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 4,
   },
   goalSummaryLabel: {
-    color: '#7E8394',
+    color: '#8E919D',
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '500',
   },
   goalSummaryValGreen: {
     color: '#A9DFBF',
-    fontSize: 12,
-    fontWeight: '800',
+    fontSize: 15,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   goalSummaryValWhite: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '800',
+    color: '#EDEDED',
+    fontSize: 15,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
 });

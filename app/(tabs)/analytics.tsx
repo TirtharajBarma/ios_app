@@ -11,7 +11,6 @@ import {
   PieChart,
 } from "lucide-react-native";
 import Animated, {
-  FadeInUp,
   useSharedValue,
   useAnimatedScrollHandler,
 } from "react-native-reanimated";
@@ -176,7 +175,7 @@ function AnalyticsScreen() {
 
             {/* Spending by Category */}
             {categories.length > 0 && (
-              <Animated.View entering={FadeInUp.delay(100).springify()}>
+              <View>
                 <Card padding="default" shadow="small" style={styles.chartCard}>
                   <View style={styles.cardHeader}>
                     <PieChart size={16} color={colors.accent} />
@@ -213,11 +212,11 @@ function AnalyticsScreen() {
                     })}
                   </View>
                 </Card>
-              </Animated.View>
+              </View>
             )}
 
             {/* Billing Cycle Breakdown */}
-            <Animated.View entering={FadeInUp.delay(200).springify()}>
+            <View>
               <Card padding="default" shadow="small" style={styles.chartCard}>
                 <View style={styles.cardHeader}>
                   <BarChart3 size={16} color={colors.success} />
@@ -231,10 +230,10 @@ function AnalyticsScreen() {
                   <CycleStat label="Other" count={cycleBreakdown.other} color={colors.warning} />
                 </View>
               </Card>
-            </Animated.View>
+            </View>
 
             {/* Average Cost */}
-            <Animated.View entering={FadeInUp.delay(300).springify()}>
+            <View>
               <Card padding="default" shadow="small" style={styles.chartCard}>
                 <View style={styles.cardHeader}>
                   <TrendingUp size={16} color={colors.warning} />
@@ -262,11 +261,11 @@ function AnalyticsScreen() {
                   </View>
                 </View>
               </Card>
-            </Animated.View>
+            </View>
 
             {/* Trials Ending Soon */}
             {trialEndingSoon.length > 0 && (
-              <Animated.View entering={FadeInUp.delay(400).springify()}>
+              <View>
                 <SectionHeader title="Trials Ending Soon" />
                 {trialEndingSoon.map((sub) => (
                   <Card key={sub.id} padding="compact" shadow="small" style={styles.trialCard}>
@@ -283,7 +282,7 @@ function AnalyticsScreen() {
                     </View>
                   </Card>
                 ))}
-              </Animated.View>
+              </View>
             )}
           </View>
         )}

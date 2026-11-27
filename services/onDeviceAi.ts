@@ -754,6 +754,10 @@ export function executeSmartQuery(
     knownFriendNames
   );
   const querySemanticVec = embedTextSemantic(rawQuery);
+  const categoryNameMap = new Map<string, string>();
+  for (const c of categories) categoryNameMap.set(c.id, (c.name || '').toLowerCase());
+  const accountNameMap = new Map<string, string>();
+  for (const a of accounts) accountNameMap.set(a.id, (a.name || '').toLowerCase());
 
   // 1. Filter transactions through high-performance multi-stage pipeline
   const matched = transactions.filter((t) => {
@@ -887,10 +891,8 @@ export function executeSmartQuery(
       const folderLower = (t.folderName || '').toLowerCase();
       const merchantLower = (t.merchant || '').toLowerCase();
       const friendLower = (t.borrowerOrLender || t.split?.friendNames || '').toLowerCase();
-      const catObj = categories.find((c) => c.id === t.categoryId);
-      const catName = (catObj?.name || '').toLowerCase();
-      const accObj = accounts.find((a) => a.id === t.accountId);
-      const accName = (accObj?.name || '').toLowerCase();
+      const catName = categoryNameMap.get(t.categoryId) || '';
+      const accName = accountNameMap.get(t.accountId) || '';
 
       const corpus = `${noteLower} ${merchantLower} ${tagLower} ${folderLower} ${friendLower} ${catName} ${accName}`;
 

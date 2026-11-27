@@ -331,7 +331,9 @@ export default function TransactionDetailScreen() {
         <View style={styles.receiptHeroCard}>
           {/* Top Receipt Bar: Category Squircle + Type Pill + Settled Status */}
           <View style={styles.receiptTopHeaderRow}>
-            <View style={[styles.receiptCategorySquircle, { backgroundColor: `${category.color || '#8E919D'}25` }]}>
+            <View
+              style={[styles.receiptCategorySquircle, { backgroundColor: `${category.color || '#8E919D'}25` }]}
+            >
               <CategoryIcon category={category} size={20} />
             </View>
 
@@ -686,7 +688,7 @@ export default function TransactionDetailScreen() {
                 </View>
                 <AppText style={styles.memoHeaderLabel}>NOTE</AppText>
               </View>
-              <AppText style={styles.memoContentText}>"{displayMemo}"</AppText>
+              <AppText style={styles.memoContentText}>&ldquo;{displayMemo}&rdquo;</AppText>
             </View>
           </>
         )}

@@ -34,9 +34,9 @@ function SpringChip({
 
   const handlePressIn = () => {
     Animated.spring(scaleAnim, {
-      toValue: 0.93,
+      toValue: 0.97,
       useNativeDriver: true,
-      speed: 30,
+      speed: 35,
       bounciness: 0,
     }).start();
   };
@@ -45,8 +45,8 @@ function SpringChip({
     Animated.spring(scaleAnim, {
       toValue: 1,
       useNativeDriver: true,
-      speed: 20,
-      bounciness: 6,
+      speed: 25,
+      bounciness: 0,
     }).start();
   };
 
@@ -216,13 +216,6 @@ export default function QuickAddExpenseScreen() {
           },
         ]}
       >
-        {/* iOS Modal Grabber */}
-        {Platform.OS === 'ios' && (
-          <View style={styles.grabberContainer}>
-            <View style={styles.grabber} />
-          </View>
-        )}
-
         {/* Header */}
         <View style={styles.header}>
           <TouchableOpacity

@@ -36,6 +36,7 @@ export const BudgetCard: React.FC = () => {
     transactions,
     categories,
     accounts,
+    savingsVaults,
     getBudgetBufferAnalysis,
   } = useExpenseStore(
     useShallow((s) => ({
@@ -50,6 +51,7 @@ export const BudgetCard: React.FC = () => {
       transactions: s.transactions,
       categories: s.categories,
       accounts: s.accounts,
+      savingsVaults: s.savingsVaults,
       getBudgetBufferAnalysis: s.getBudgetBufferAnalysis,
     }))
   );
@@ -256,6 +258,7 @@ export const BudgetCard: React.FC = () => {
   const daysRemaining = isCurrentMonth ? Math.max(1, daysInMonth - currentDay + 1) : isPastMonth ? 0 : daysInMonth;
 
   // Upcoming fixed commitments (subscriptions, unpaid card dues, and recurring Rent/EMI)
+  const selectedMonthIso = `${selYear}-${String(selMonth + 1).padStart(2, '0')}`;
   const upcomingFixed = isCurrentMonth
     ? getUpcomingFixedCommitments({
         subscriptions,
@@ -264,7 +267,7 @@ export const BudgetCard: React.FC = () => {
         transactions,
         accounts,
         now,
-        selectedMonth,
+        selectedMonth: selectedMonthIso,
         currencyCode: currencyCode || 'INR',
       }).total
     : 0;
@@ -278,7 +281,7 @@ export const BudgetCard: React.FC = () => {
   let centerAmount = formatCompactCurrency(Math.max(0, effectiveBudget - totalSpent), sym);
   let centerFootnote = `${formatCompactCurrency(totalSpent, sym)} of ${formatCompactCurrency(effectiveBudget, sym)} used`;
   let isCenterOverBudget = false;
-  let isCenterBuffer = false;
+  let isCenterSoftOver = false;
 
   const hasFixedBudget = selectedCategoryItem && categoryBudgets[selectedCategoryItem.category.id] !== undefined;
   const catBudget = selectedCategoryItem && hasFixedBudget ? (categoryBudgets[selectedCategoryItem.category.id] || 0) : 0;
@@ -292,43 +295,29 @@ export const BudgetCard: React.FC = () => {
       const isCatOver = catSpent > catBudget;
       if (isCatOver) {
         centerAmount = formatCompactCurrency(catSpent - catBudget, sym);
-        centerFootnote = `Over ${formatCompactCurrency(catBudget, sym)} limit`;
+        centerFootnote = `Over ${formatCompactCurrency(catBudget, sym)}`;
         isCenterOverBudget = true;
       } else {
         centerAmount = formatCompactCurrency(catBudget - catSpent, sym);
-        centerFootnote = `${formatCompactCurrency(catSpent, sym)} of ${formatCompactCurrency(catBudget, sym)} used`;
+        centerFootnote = `${formatCompactCurrency(catSpent, sym)} / ${formatCompactCurrency(catBudget, sym)}`;
       }
     } else {
       centerAmount = formatCompactCurrency(catSpent, sym);
       centerFootnote = 'No limit set';
     }
   } else {
-    // Unselected state
+    // Unselected state: keep Donut focused calmly on spend vs limit (Hero & Coach carry over-budget/buffer alerts)
     if (effectiveBudget > 0) {
-      if (bufferAnalysis.status === 'buffer') {
-        centerTitle = isPastMonth ? 'ENDED IN BUFFER' : 'BUFFER LEFT';
-        centerAmount = `${sym}${bufferAnalysis.bufferRemaining.toLocaleString('en-IN')}`;
-        centerFootnote = `${sym}${bufferAnalysis.bufferUsed.toLocaleString('en-IN')} of ${sym}${bufferAnalysis.bufferLimit.toLocaleString('en-IN')} buffer used`;
-        isCenterBuffer = true;
-      } else if (bufferAnalysis.status === 'deficit') {
-        centerTitle = 'OVER BUFFER';
-        centerAmount = formatCompactCurrency(bufferAnalysis.deficitAmount, sym);
-        centerFootnote = `Deficit • Over safe capacity`;
-        isCenterOverBudget = true;
+      if (totalSpent > effectiveBudget) {
+        const usedPct = Math.round((totalSpent / effectiveBudget) * 100);
+        centerTitle = isPastMonth ? 'TOTAL SPENT' : 'BUDGET USED';
+        centerAmount = formatCompactCurrency(totalSpent, sym);
+        centerFootnote = `${usedPct}% of ${formatCompactCurrency(effectiveBudget, sym)}`;
+        isCenterSoftOver = true;
       } else {
-        const isOverallOver = totalSpent > effectiveBudget;
-        if (isOverallOver) {
-          centerTitle = 'OVER BUDGET';
-          centerAmount = formatCompactCurrency(totalSpent - effectiveBudget, sym);
-          centerFootnote = `${formatCompactCurrency(totalSpent, sym)} spent of ${formatCompactCurrency(effectiveBudget, sym)} limit`;
-          isCenterOverBudget = true;
-        } else {
-          centerTitle = isPastMonth ? 'UNSPENT / SAVED' : 'LEFT TO SPEND';
-          centerAmount = formatCompactCurrency(effectiveBudget - totalSpent, sym);
-          centerFootnote = isPastMonth
-            ? `${formatCompactCurrency(totalSpent, sym)} spent of ${formatCompactCurrency(effectiveBudget, sym)} limit`
-            : `${formatCompactCurrency(totalSpent, sym)} of ${formatCompactCurrency(effectiveBudget, sym)} used`;
-        }
+        centerTitle = isPastMonth ? 'UNSPENT / SAVED' : 'LEFT TO SPEND';
+        centerAmount = formatCompactCurrency(effectiveBudget - totalSpent, sym);
+        centerFootnote = `${formatCompactCurrency(totalSpent, sym)} of ${formatCompactCurrency(effectiveBudget, sym)}`;
       }
     } else {
       centerTitle = 'TOTAL SPENT';
@@ -346,10 +335,6 @@ export const BudgetCard: React.FC = () => {
   const budgetRunway = Math.max(0, effectiveBudget - totalSpent);
   const netBudgetRunway = Math.max(0, budgetRunway - upcomingFixed);
   const safeDailyPace = effectiveBudget > 0 && daysRemaining > 0 ? Math.max(0, Math.round(netBudgetRunway / daysRemaining)) : 0;
-  const bufferDailyPace =
-    daysRemaining > 0 && bufferAnalysis.bufferRemaining > 0
-      ? Math.max(0, Math.round(Math.max(0, bufferAnalysis.bufferRemaining - upcomingFixed) / daysRemaining))
-      : 0;
 
   // Over-pacing: at today's average variable burn, the rest of the month would use more than the budget that is left
   // (15% tolerance). Needs at least 3 days elapsed to avoid Day 1 false alarms.
@@ -444,7 +429,7 @@ export const BudgetCard: React.FC = () => {
                 cx={center}
                 cy={center}
                 r={innerRadius}
-                stroke={isCenterBuffer ? '#FBBF24' : isCenterOverBudget ? '#FF6B6B' : expenseColors.accentGreen}
+                stroke={isCenterOverBudget ? '#FF6B6B' : isCenterSoftOver ? expenseColors.accentPeach : expenseColors.accentGreen}
                 strokeWidth={innerStrokeWidth}
                 fill="transparent"
                 strokeDasharray={`${overallBudgetDash * sweepProgress} ${Math.max(0, innerCircumference - (overallBudgetDash * sweepProgress))}`}
@@ -467,10 +452,7 @@ export const BudgetCard: React.FC = () => {
           pointerEvents="none"
         >
           <AppText
-            style={[
-              styles.centerBudgetLabel,
-              isCenterBuffer && styles.centerLabelBuffer,
-            ]}
+            style={styles.centerBudgetLabel}
             numberOfLines={1}
             adjustsFontSizeToFit={true}
             minimumFontScale={0.7}
@@ -480,7 +462,6 @@ export const BudgetCard: React.FC = () => {
           <AppText
             style={[
               styles.centerMainAmount,
-              isCenterBuffer && styles.centerMainAmountBuffer,
               isCenterOverBudget && styles.centerMainAmountOver,
             ]}
             numberOfLines={1}
@@ -637,31 +618,29 @@ export const BudgetCard: React.FC = () => {
                 <Zap
                   size={12}
                   color={
-                    bufferAnalysis.status === 'deficit'
-                      ? '#FF6B6B'
-                      : bufferAnalysis.status === 'buffer'
-                      ? '#FBBF24'
+                    totalSpent >= effectiveBudget
+                      ? '#8E919D'
                       : isOverPacing
                       ? '#FF9D66'
                       : expenseColors.accentGreen
                   }
                 />
-                <AppText style={[styles.pacingValueText, bufferAnalysis.status === 'buffer' && { color: '#FBBF24' }]}>
-                  {sym} {(bufferAnalysis.status === 'buffer' ? bufferDailyPace : safeDailyPace).toLocaleString('en-IN')}/day
+                <AppText style={styles.pacingValueText}>
+                  {sym} {safeDailyPace.toLocaleString('en-IN')}/day
                 </AppText>
                 <AppText style={styles.pacingLabelText}>
-                  {bufferAnalysis.status === 'buffer' ? 'buffer pace' : 'daily limit'}
+                  {totalSpent >= effectiveBudget
+                    ? 'limit reached'
+                    : safeDailyPace === 0 && budgetRunway > 0 && upcomingFixed > 0
+                    ? 'bills reserved'
+                    : 'daily limit'}
                 </AppText>
               </View>
 
               <View
                 style={[
                   styles.pacingStatusPill,
-                  bufferAnalysis.status === 'deficit'
-                    ? styles.pacingPillExceeded
-                    : bufferAnalysis.status === 'buffer'
-                    ? styles.pacingPillBuffer
-                    : isOverPacing
+                  isOverPacing && totalSpent < effectiveBudget
                     ? styles.pacingPillWarning
                     : styles.pacingPillGood,
                 ]}
@@ -669,22 +648,14 @@ export const BudgetCard: React.FC = () => {
                 <AppText
                   style={[
                     styles.pacingStatusText,
-                    bufferAnalysis.status === 'deficit'
-                      ? styles.pacingTextExceeded
-                      : bufferAnalysis.status === 'buffer'
-                      ? styles.pacingTextBuffer
-                      : isOverPacing
+                    isOverPacing && totalSpent < effectiveBudget
                       ? styles.pacingTextWarning
                       : styles.pacingTextGood,
                   ]}
                 >
-                  {bufferAnalysis.status === 'deficit'
-                    ? 'Buffer Exceeded'
-                    : bufferAnalysis.status === 'buffer'
-                    ? 'Buffer Active'
-                    : isOverPacing
+                  {isOverPacing && totalSpent < effectiveBudget
                     ? `Burnout ~Day ${projectedBurnoutDay}`
-                    : fixedSpent > 0 && variableSpent === 0
+                    : fixedSpent > 0 && variableSpent === 0 && totalSpent < effectiveBudget
                     ? `Bills Paid • ${daysRemaining}d left`
                     : `${daysRemaining} days left`}
                 </AppText>
@@ -705,7 +676,7 @@ const styles = StyleSheet.create({
     paddingBottom: 20,
     paddingHorizontal: 20,
     marginHorizontal: 16,
-    marginBottom: 20,
+    marginBottom: 28,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.05)',
     alignItems: 'center',
@@ -731,46 +702,40 @@ const styles = StyleSheet.create({
     position: 'absolute',
     alignItems: 'center',
     justifyContent: 'center',
-    width: 144,
-    maxWidth: 144,
-    paddingHorizontal: 4,
+    width: 118,
+    maxWidth: 118,
+    paddingHorizontal: 6,
     gap: 2,
   },
   centerBudgetLabel: {
     color: '#8E919D',
-    fontSize: 11,
-    lineHeight: 14,
+    fontSize: 10.5,
+    lineHeight: 13,
     fontWeight: '700',
     letterSpacing: 0.6,
     textAlign: 'center',
     textTransform: 'uppercase',
-    maxWidth: 136,
+    maxWidth: 110,
   },
   centerMainAmount: {
     color: '#FFFFFF',
-    fontSize: 32,
-    lineHeight: 36,
+    fontSize: 30,
+    lineHeight: 34,
     fontWeight: '400',
     letterSpacing: -0.5,
     textAlign: 'center',
-    maxWidth: 136,
+    maxWidth: 112,
   },
   centerMainAmountOver: {
     color: '#F48B8B',
   },
-  centerMainAmountBuffer: {
-    color: '#FBBF24',
-  },
-  centerLabelBuffer: {
-    color: '#FBBF24',
-  },
   centerSubText: {
     color: '#8E919D',
-    fontSize: 11,
-    lineHeight: 14,
+    fontSize: 10.5,
+    lineHeight: 13,
     fontWeight: '600',
     textAlign: 'center',
-    maxWidth: 136,
+    maxWidth: 112,
   },
   legendContainer: {
     flexDirection: 'row',
@@ -897,16 +862,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255, 157, 102, 0.25)',
   },
-  pacingPillBuffer: {
-    backgroundColor: 'rgba(251, 191, 36, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(251, 191, 36, 0.25)',
-  },
-  pacingPillExceeded: {
-    backgroundColor: 'rgba(255, 107, 107, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 107, 107, 0.25)',
-  },
   pacingStatusText: {
     fontSize: 11,
     fontWeight: '700',
@@ -917,12 +872,6 @@ const styles = StyleSheet.create({
   },
   pacingTextWarning: {
     color: '#FF9D66',
-  },
-  pacingTextBuffer: {
-    color: '#FBBF24',
-  },
-  pacingTextExceeded: {
-    color: '#FF6B6B',
   },
   pacingFooterPast: {
     flex: 1,

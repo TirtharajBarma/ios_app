@@ -11,21 +11,22 @@ import {
   Platform,
   Alert,
   StatusBar,
+  Switch,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   X,
   Plus,
+  ChevronLeft,
   ChevronRight,
   Banknote,
   CreditCard,
   Wallet,
   PiggyBank,
-  Target,
-  Sparkles,
+  CalendarClock,
   ArrowUpRight,
   Check,
-  TrendingUp,
+  Edit3,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { AppText, NativeLiquidMenu } from '@/components/ui';
@@ -40,15 +41,6 @@ import { AccountIcon } from './AccountIcon';
 
 const EMOJI_OPTIONS = ['🛡️', '🌴', '💻', '🚗', '🏠', '💍', '📚', '📈', '🎁', '⚡'];
 const COLOR_OPTIONS = ['#8CD9C8', '#9DC6EB', '#F2AEC4', '#F4CD89', '#C4A7E7', '#F8A888'];
-
-const GOAL_TEMPLATES = [
-  { name: 'Emergency Fund', emoji: '🛡️', target: '50000', color: '#8CD9C8' },
-  { name: 'Goa / Vacation', emoji: '🌴', target: '30000', color: '#9DC6EB' },
-  { name: 'MacBook / Tech', emoji: '💻', target: '80000', color: '#C4A7E7' },
-  { name: 'House Rent Deposit', emoji: '🏠', target: '50000', color: '#F4CD89' },
-  { name: 'Festivals & Gifts', emoji: '🎁', target: '20000', color: '#F2AEC4' },
-  { name: 'Vehicle Service', emoji: '🚗', target: '25000', color: '#F8A888' },
-];
 
 interface AccountsListModalProps {
   visible: boolean;
@@ -68,12 +60,11 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
   transactions,
   savingsVaults,
   currencySymbol,
-  monthlyBudget,
-  getTotalSpent,
   deleteAccount,
   archiveAccount,
   unarchiveAccount,
   addSavingsVault,
+  updateSavingsVault,
   deleteSavingsVault,
   depositToVault,
   withdrawFromVault,
@@ -85,12 +76,11 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
     transactions: s.transactions,
     savingsVaults: s.savingsVaults,
     currencySymbol: s.currencySymbol,
-    monthlyBudget: s.monthlyBudget,
-    getTotalSpent: s.getTotalSpent,
     deleteAccount: s.deleteAccount,
     archiveAccount: s.archiveAccount,
     unarchiveAccount: s.unarchiveAccount,
     addSavingsVault: s.addSavingsVault,
+    updateSavingsVault: s.updateSavingsVault,
     deleteSavingsVault: s.deleteSavingsVault,
     depositToVault: s.depositToVault,
     withdrawFromVault: s.withdrawFromVault,
@@ -102,36 +92,38 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
   const sym = currencySymbol || '₹';
   const totalBalance = getTotalBalance();
   const totalSavedInVaults = getTotalSavedInVaults();
-  const totalSpent = getTotalSpent();
-  
+  const totalVaultTarget = (savingsVaults || []).reduce((sum, v) => sum + (v.targetAmount || 0), 0);
+  const totalMonthlyGoalTarget = (savingsVaults || []).reduce((sum, v) => sum + (v.monthlyTarget || 0), 0);
+
   // Real liquid cash available in bank accounts (excluding credit cards)
   const liquidAccounts = accounts.filter((a) => a.type !== 'credit' && !a.isArchived);
   const liquidBankBalance = liquidAccounts.reduce((sum, a) => sum + a.balance, 0);
   const creditAccounts = accounts.filter((a) => a.type === 'credit' && !a.isArchived);
   const totalCreditDues = creditAccounts.reduce((sum, a) => sum + (a.dueAmount || 0) - (a.unbilledDue || 0), 0);
-  const rawUnspentSurplus = Math.max(0, monthlyBudget - totalSpent);
-  // Real surplus is strictly bounded by actual liquid cash in bank
-  const realSurplus = Math.max(0, Math.min(rawUnspentSurplus, liquidBankBalance));
 
   const now = new Date();
-  const currentDay = now.getDate();
-  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  const showSurplusBanner = savingsVaults.length > 0 && realSurplus >= 500 && currentDay >= Math.max(20, daysInMonth - 7);
+  const currentCalMonthKey = monthKeyOf(now);
+  const nextCalMonthKey = monthKeyOf(new Date(now.getFullYear(), now.getMonth() + 1, 1));
 
   const [activeTab, setActiveTab] = useState<'accounts' | 'goals'>(initialTab || 'accounts');
 
   React.useEffect(() => {
-    if (visible && initialTab) {
-      setActiveTab(initialTab);
+    if (visible) {
+      if (initialTab) setActiveTab(initialTab);
+      setShowActionModal(false);
+      setShowNewGoalModal(false);
+      setEditingVault(null);
     }
   }, [visible, initialTab]);
   const [selectedAccountForEdit, setSelectedAccountForEdit] = useState<ExpenseAccount | null>(null);
   const [showEditModal, setShowEditModal] = useState<boolean>(false);
 
-  // Savings Goal Creation Modal
+  // Savings Goal Creation / Edit Modal
   const [showNewGoalModal, setShowNewGoalModal] = useState<boolean>(false);
+  const [editingVault, setEditingVault] = useState<SavingsVault | null>(null);
   const [goalName, setGoalName] = useState<string>('');
   const [goalTarget, setGoalTarget] = useState<string>('');
+  const [goalMonthlyTarget, setGoalMonthlyTarget] = useState<string>('');
   const [goalEmoji, setGoalEmoji] = useState<string>('🛡️');
   const [goalColor, setGoalColor] = useState<string>('#8CD9C8');
 
@@ -140,6 +132,7 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
   const [actionType, setActionType] = useState<'deposit' | 'withdraw'>('deposit');
   const [actionAmount, setActionAmount] = useState<string>('');
   const [sourceAccountId, setSourceAccountId] = useState<string>(liquidAccounts[0]?.id || accounts[0]?.id || '');
+  const [allocateDepositToNextMonth, setAllocateDepositToNextMonth] = useState<boolean>(false);
   const [showActionModal, setShowActionModal] = useState<boolean>(false);
 
   // Active (non-archived) accounts
@@ -167,12 +160,33 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
     setShowEditModal(true);
   };
 
+  const openCreateGoal = () => {
+    setEditingVault(null);
+    setGoalName('');
+    setGoalTarget('');
+    setGoalMonthlyTarget('');
+    setGoalEmoji('🛡️');
+    setGoalColor('#8CD9C8');
+    setShowNewGoalModal(true);
+  };
+
+  const openEditGoal = (vault: SavingsVault) => {
+    setEditingVault(vault);
+    setGoalName(vault.name);
+    setGoalTarget(vault.targetAmount ? vault.targetAmount.toString() : '');
+    setGoalMonthlyTarget(vault.monthlyTarget && vault.monthlyTarget > 0 ? vault.monthlyTarget.toString() : '');
+    setGoalEmoji(vault.emoji || '🛡️');
+    setGoalColor(vault.color || '#8CD9C8');
+    setShowNewGoalModal(true);
+    Haptics.selectionAsync().catch(() => {});
+  };
+
   const handleOpenAdd = () => {
     if (activeTab === 'accounts') {
       setSelectedAccountForEdit(null);
       setShowEditModal(true);
     } else {
-      setShowNewGoalModal(true);
+      openCreateGoal();
     }
   };
 
@@ -182,6 +196,10 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
     setActionAmount(prefilledAmount ? prefilledAmount.toString() : '');
     const firstLiquidAcc = accounts.find((a) => a.type !== 'credit' && a.statusType !== 'due' && !a.isArchived);
     setSourceAccountId(firstLiquidAcc?.id || accounts[0]?.id || '');
+    const activeMonth = useExpenseStore.getState().selectedMonth;
+    const isViewingNextMonth =
+      Boolean(activeMonth) && activeMonth.trim().toLowerCase() === nextCalMonthKey.trim().toLowerCase();
+    setAllocateDepositToNextMonth(isViewingNextMonth);
     setShowActionModal(true);
     Haptics.selectionAsync().catch(() => {});
   };
@@ -242,11 +260,7 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
     }
 
     if (actionType === 'deposit') {
-      const activeMonth = useExpenseStore.getState().selectedMonth;
-      const curCalMonth = monthKeyOf(new Date());
-      const allocMonth = activeMonth && activeMonth.trim().toLowerCase() !== curCalMonth.trim().toLowerCase()
-        ? activeMonth
-        : undefined;
+      const allocMonth = allocateDepositToNextMonth ? nextCalMonthKey : undefined;
       depositToVault(selectedVault.id, amt, sourceAccountId || undefined, allocMonth);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     } else {
@@ -260,27 +274,44 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
 
     setShowActionModal(false);
     setActionAmount('');
+    setAllocateDepositToNextMonth(false);
   };
 
-  const handleCreateGoal = () => {
+  const handleSaveGoal = () => {
     Keyboard.dismiss();
     const target = parseFloat(goalTarget);
     if (!goalName.trim() || isNaN(target) || target <= 0) {
       Alert.alert('Invalid Goal', 'Please enter a goal name and target amount.');
       return;
     }
+    const parsedMonthly = parseFloat(goalMonthlyTarget);
+    const monthlyTarget = !isNaN(parsedMonthly) && parsedMonthly > 0 ? parsedMonthly : undefined;
 
-    addSavingsVault({
-      name: goalName.trim(),
-      emoji: goalEmoji,
-      targetAmount: target,
-      color: goalColor,
-    });
+    if (editingVault) {
+      updateSavingsVault(editingVault.id, {
+        name: goalName.trim(),
+        emoji: goalEmoji,
+        targetAmount: target,
+        monthlyTarget,
+        color: goalColor,
+        isCompleted: editingVault.currentAmount >= target,
+      });
+    } else {
+      addSavingsVault({
+        name: goalName.trim(),
+        emoji: goalEmoji,
+        targetAmount: target,
+        monthlyTarget,
+        color: goalColor,
+      });
+    }
 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     setShowNewGoalModal(false);
+    setEditingVault(null);
     setGoalName('');
     setGoalTarget('');
+    setGoalMonthlyTarget('');
   };
 
   const insets = useSafeAreaInsets();
@@ -292,53 +323,374 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
       animationType="slide"
       presentationStyle="pageSheet"
       statusBarTranslucent={true}
-      onRequestClose={onClose}
+      onRequestClose={() => {
+        if (showActionModal) {
+          setShowActionModal(false);
+          return;
+        }
+        if (showNewGoalModal) {
+          setShowNewGoalModal(false);
+          setEditingVault(null);
+          return;
+        }
+        onClose();
+      }}
     >
       <View style={[styles.container, { paddingTop: androidTopPadding }]}>
         {/* Header */}
         <View style={styles.header}>
-          <TouchableOpacity onPress={onClose} style={styles.headerBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-            <X size={22} color="#A0A5B5" />
-          </TouchableOpacity>
+          {showActionModal || showNewGoalModal ? (
+            <>
+              <TouchableOpacity
+                onPress={() => {
+                  Keyboard.dismiss();
+                  if (showActionModal) {
+                    setShowActionModal(false);
+                  } else {
+                    setShowNewGoalModal(false);
+                    setEditingVault(null);
+                  }
+                }}
+                style={styles.headerBackBtn}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <ChevronLeft size={18} color="#EDEDED" strokeWidth={2} />
+                <AppText style={styles.headerBackText}>Back</AppText>
+              </TouchableOpacity>
 
-          {/* Segmented Control */}
-          <View style={styles.tabSegment}>
-            <TouchableOpacity
-              style={[styles.tabBtn, activeTab === 'accounts' && styles.tabBtnActive]}
-              onPress={() => {
-                Haptics.selectionAsync().catch(() => {});
-                setActiveTab('accounts');
-              }}
-            >
-              <AppText style={[styles.tabBtnText, activeTab === 'accounts' && styles.tabBtnTextActive]}>
-                ACCOUNTS
+              <AppText style={styles.drillHeaderTitle} numberOfLines={1}>
+                {showActionModal
+                  ? `${actionType === 'deposit' ? 'Save to' : 'Withdraw'} ${selectedVault?.name || ''}`
+                  : editingVault
+                  ? 'Edit savings goal'
+                  : 'Create savings goal'}
               </AppText>
-            </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[styles.tabBtn, activeTab === 'goals' && styles.tabBtnActive]}
-              onPress={() => {
-                Haptics.selectionAsync().catch(() => {});
-                setActiveTab('goals');
-              }}
-            >
-              <AppText style={[styles.tabBtnText, activeTab === 'goals' && styles.tabBtnTextActive]}>
-                GOALS & VAULTS
-              </AppText>
-            </TouchableOpacity>
-          </View>
+              <View style={styles.headerBackSpacer} />
+            </>
+          ) : (
+            <>
+              <TouchableOpacity onPress={onClose} style={styles.headerBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                <X size={20} color="#8E919D" />
+              </TouchableOpacity>
 
-          <TouchableOpacity onPress={handleOpenAdd} style={styles.addBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-            <Plus size={18} color="#FFFFFF" strokeWidth={2.4} />
-          </TouchableOpacity>
+              {/* Segmented Control */}
+              <View style={styles.tabSegment}>
+                <TouchableOpacity
+                  style={[styles.tabBtn, activeTab === 'accounts' && styles.tabBtnActive]}
+                  onPress={() => {
+                    Haptics.selectionAsync().catch(() => {});
+                    setActiveTab('accounts');
+                  }}
+                >
+                  <AppText style={[styles.tabBtnText, activeTab === 'accounts' && styles.tabBtnTextActive]}>
+                    Accounts
+                  </AppText>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.tabBtn, activeTab === 'goals' && styles.tabBtnActive]}
+                  onPress={() => {
+                    Haptics.selectionAsync().catch(() => {});
+                    setActiveTab('goals');
+                  }}
+                >
+                  <AppText style={[styles.tabBtnText, activeTab === 'goals' && styles.tabBtnTextActive]}>
+                    Goals & Vaults
+                  </AppText>
+                </TouchableOpacity>
+              </View>
+
+              <TouchableOpacity onPress={handleOpenAdd} style={styles.addBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                <Plus size={18} color="#EDEDED" strokeWidth={2.2} />
+              </TouchableOpacity>
+            </>
+          )}
         </View>
 
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={{ flex: 1 }}
+        >
         <ScrollView
           style={styles.scroll}
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 40 }]}
+          contentContainerStyle={[
+            styles.scrollContent,
+            (showActionModal || showNewGoalModal) && { flexGrow: 1 },
+            {
+              paddingBottom:
+                showActionModal || showNewGoalModal
+                  ? Platform.OS === 'ios'
+                    ? Math.max(insets.bottom, 12) + 4
+                    : Math.max(insets.bottom, 16) + 12
+                  : insets.bottom + 40,
+            },
+          ]}
+          keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {activeTab === 'accounts' ? (
+          {showActionModal ? (
+            <View style={styles.drillContainer}>
+              <View style={styles.drillFormBody}>
+                <View style={styles.drillGoalContextCard}>
+                  <View style={styles.subSheetEmojiBadge}>
+                    <AppText style={styles.sheetEmoji}>{selectedVault?.emoji}</AppText>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <AppText style={styles.sheetTitle} numberOfLines={1}>
+                      {selectedVault?.name}
+                    </AppText>
+                    <AppText style={styles.sheetSub}>
+                      Saved {sym}{selectedVault?.currentAmount.toLocaleString('en-IN')} of {sym}{selectedVault?.targetAmount.toLocaleString('en-IN')}
+                    </AppText>
+                  </View>
+                </View>
+
+                <View style={styles.amountInputContainer}>
+                  <AppText style={styles.amountCurrencySymbol}>{sym}</AppText>
+                  <TextInput
+                    style={styles.amountInput}
+                    placeholder="0"
+                    placeholderTextColor="#555866"
+                    keyboardType="decimal-pad"
+                    returnKeyType="done"
+                    onSubmitEditing={Keyboard.dismiss}
+                    value={actionAmount}
+                    onChangeText={setActionAmount}
+                    autoFocus
+                  />
+                </View>
+
+                <View style={styles.presetChipsRow}>
+                  {[500, 1000, 2000, 5000].map((amt) => (
+                    <TouchableOpacity
+                      key={amt}
+                      style={styles.presetChip}
+                      onPress={() => {
+                        Haptics.selectionAsync().catch(() => {});
+                        setActionAmount(amt.toString());
+                        Keyboard.dismiss();
+                      }}
+                    >
+                      <AppText style={styles.presetChipText}>+{sym}{amt.toLocaleString('en-IN')}</AppText>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                {accounts.length > 0 && (
+                  <View style={styles.accountSelectSection}>
+                    <AppText style={styles.accountSelectLabel}>
+                      {actionType === 'deposit' ? 'Deduct from account' : 'Transfer into account'}
+                    </AppText>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                      {accounts.map((acc) => {
+                        const isSelected = sourceAccountId === acc.id;
+                        return (
+                          <TouchableOpacity
+                            key={acc.id}
+                            style={[styles.accountPill, isSelected && styles.accountPillActive]}
+                            onPress={() => {
+                              Haptics.selectionAsync().catch(() => {});
+                              setSourceAccountId(acc.id);
+                              Keyboard.dismiss();
+                            }}
+                          >
+                            <AppText style={[styles.accountPillText, isSelected && styles.accountPillTextActive]}>
+                              {acc.name} ({sym}{acc.balance.toLocaleString('en-IN')})
+                            </AppText>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </ScrollView>
+                  </View>
+                )}
+
+                {actionType === 'deposit' && (
+                  <View style={styles.allocatedMonthCard}>
+                    <View style={{ flex: 1, paddingRight: 12 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 }}>
+                        <CalendarClock size={13} color={expenseColors.accentGreen} strokeWidth={1.75} />
+                        <AppText style={styles.allocatedMonthTitle}>Budget cycle allocation</AppText>
+                      </View>
+                      <AppText style={styles.allocatedMonthSubtitle}>
+                        {allocateDepositToNextMonth
+                          ? `Counts toward ${nextCalMonthKey} buffer`
+                          : `Counts toward ${currentCalMonthKey} (this month)`}
+                      </AppText>
+                    </View>
+                    <Switch
+                      value={allocateDepositToNextMonth}
+                      onValueChange={(val) => {
+                        Haptics.selectionAsync().catch(() => {});
+                        setAllocateDepositToNextMonth(val);
+                      }}
+                      trackColor={{ false: '#2B2E3D', true: expenseColors.accentGreen }}
+                      thumbColor="#FFFFFF"
+                    />
+                  </View>
+                )}
+              </View>
+
+              <TouchableOpacity
+                style={[
+                  styles.confirmActionBtn,
+                  { backgroundColor: selectedVault?.color || expenseColors.accentPeach },
+                ]}
+                onPress={handleConfirmAction}
+                activeOpacity={0.85}
+              >
+                <PiggyBank size={17} color="#101114" strokeWidth={2} />
+                <AppText style={styles.confirmActionBtnText}>
+                  {actionType === 'deposit' ? `Save to ${selectedVault?.name}` : 'Confirm withdrawal'}
+                </AppText>
+              </TouchableOpacity>
+            </View>
+          ) : showNewGoalModal ? (() => {
+            const parsedTarget = parseFloat(goalTarget) || 0;
+            const parsedMonthly = parseFloat(goalMonthlyTarget) || 0;
+            const savedNow = editingVault?.currentAmount || 0;
+            const previewPct = parsedTarget > 0 ? Math.min(Math.round((savedNow / parsedTarget) * 100), 100) : 0;
+            return (
+              <View style={styles.drillContainer}>
+                <View style={styles.drillFormBody}>
+                  {/* Live Goal Preview Card */}
+                  <View style={styles.goalPreviewCard}>
+                    <View style={styles.goalTopRow}>
+                      <View style={styles.goalEmojiBox}>
+                        <AppText style={styles.goalEmojiText}>{goalEmoji}</AppText>
+                      </View>
+                      <View style={styles.goalInfoCol}>
+                        <AppText style={styles.goalName} numberOfLines={1}>
+                          {goalName.trim() || 'Goal name'}
+                        </AppText>
+                        <AppText style={styles.goalTargetText} numberOfLines={1}>
+                          {parsedMonthly > 0
+                            ? `${sym}${parsedMonthly.toLocaleString('en-IN')}/mo reserved`
+                            : parsedTarget > 0
+                            ? `${sym}${savedNow.toLocaleString('en-IN')} / ${sym}${parsedTarget.toLocaleString('en-IN')}`
+                            : 'Set a target amount'}
+                        </AppText>
+                      </View>
+                      <View style={[styles.goalPctPill, { backgroundColor: `${goalColor}20` }]}>
+                        <AppText style={[styles.goalPctText, { color: goalColor }]}>
+                          {previewPct}%
+                        </AppText>
+                      </View>
+                    </View>
+                    <View style={[styles.progressBarTrack, { marginBottom: 0 }]}>
+                      <View
+                        style={[
+                          styles.progressBarFill,
+                          { width: `${previewPct}%`, backgroundColor: goalColor },
+                        ]}
+                      />
+                    </View>
+                  </View>
+
+                  {/* Grouped Matte Form Card */}
+                  <View style={styles.goalFormCard}>
+                    <View style={styles.inputGroup}>
+                      <AppText style={styles.fieldLabel}>Icon</AppText>
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 2 }}>
+                        {EMOJI_OPTIONS.map((e) => (
+                          <TouchableOpacity
+                            key={e}
+                            style={[styles.emojiPickItem, goalEmoji === e && styles.emojiPickItemActive]}
+                            onPress={() => {
+                              Haptics.selectionAsync().catch(() => {});
+                              setGoalEmoji(e);
+                            }}
+                          >
+                            <AppText style={styles.emojiPickText}>{e}</AppText>
+                          </TouchableOpacity>
+                        ))}
+                      </ScrollView>
+                    </View>
+
+                    <View style={styles.inputGroup}>
+                      <AppText style={styles.fieldLabel}>Goal name</AppText>
+                      <TextInput
+                        style={styles.formInput}
+                        placeholder="e.g. Emergency Fund, Goa Trip, MacBook"
+                        placeholderTextColor="#555866"
+                        value={goalName}
+                        returnKeyType="next"
+                        onChangeText={setGoalName}
+                      />
+                    </View>
+
+                    {/* 50-50 Target & Monthly Contribution Row */}
+                    <View style={styles.inputGroup}>
+                      <View style={styles.goalFormHalfRow}>
+                        <View style={styles.goalFormHalfCol}>
+                          <AppText style={styles.fieldLabel}>Target ({sym})</AppText>
+                          <TextInput
+                            style={[styles.formInput, styles.formNumericInput]}
+                            placeholder="50,000"
+                            placeholderTextColor="#555866"
+                            keyboardType="decimal-pad"
+                            returnKeyType="next"
+                            onSubmitEditing={Keyboard.dismiss}
+                            value={goalTarget}
+                            onChangeText={setGoalTarget}
+                          />
+                        </View>
+                        <View style={styles.goalFormHalfCol}>
+                          <AppText style={styles.fieldLabel}>Monthly ({sym})</AppText>
+                          <TextInput
+                            style={[styles.formInput, styles.formNumericInput]}
+                            placeholder="3,000"
+                            placeholderTextColor="#555866"
+                            keyboardType="decimal-pad"
+                            returnKeyType="done"
+                            onSubmitEditing={Keyboard.dismiss}
+                            value={goalMonthlyTarget}
+                            onChangeText={setGoalMonthlyTarget}
+                          />
+                        </View>
+                      </View>
+                      <AppText style={styles.fieldHint}>
+                        Optional monthly amount is auto-reserved from your salary buffer.
+                      </AppText>
+                    </View>
+
+                    <View style={[styles.inputGroup, { marginBottom: 0 }]}>
+                      <AppText style={styles.fieldLabel}>Accent color</AppText>
+                      <View style={styles.colorsRow}>
+                        {COLOR_OPTIONS.map((c) => (
+                          <TouchableOpacity
+                            key={c}
+                            style={[
+                              styles.colorDot,
+                              { backgroundColor: c },
+                              goalColor === c && styles.colorDotActive,
+                            ]}
+                            onPress={() => {
+                              Haptics.selectionAsync().catch(() => {});
+                              setGoalColor(c);
+                            }}
+                          >
+                            {goalColor === c && <Check size={12} color="#101114" strokeWidth={3} />}
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    </View>
+                  </View>
+                </View>
+
+                <TouchableOpacity
+                  style={styles.createGoalBtn}
+                  onPress={handleSaveGoal}
+                  activeOpacity={0.85}
+                >
+                  <Check size={16} color="#101114" strokeWidth={2.25} />
+                  <AppText style={styles.createGoalBtnText}>
+                    {editingVault ? 'Save changes' : 'Create savings goal'}
+                  </AppText>
+                </TouchableOpacity>
+              </View>
+            );
+          })() : activeTab === 'accounts' ? (
             <>
               {/* Summary Stats Pill */}
               <View style={styles.summaryBar}>
@@ -508,76 +860,50 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
             </>
           ) : (
             <>
-              {/* Summary Stats Pill for Goals */}
-              <View style={styles.summaryBar}>
-                <View style={styles.summaryBarRow}>
-                  <AppText style={styles.summaryBarLabel}>TOTAL IN SAVINGS GOALS</AppText>
-                  <AppText style={[styles.summaryBarVal, { color: expenseColors.accentGreen }]}>
-                    {sym}{totalSavedInVaults.toLocaleString('en-IN')}
+              {/* 50-50 Goals Summary Card */}
+              <View style={styles.goalSummaryCard}>
+                <View style={styles.goalSummaryHeader}>
+                  <AppText style={styles.goalSummaryHeaderTitle}>Savings summary</AppText>
+                  <AppText style={styles.goalSummaryHeaderSub}>
+                    {savingsVaults.length} active {savingsVaults.length === 1 ? 'goal' : 'goals'}
                   </AppText>
                 </View>
-                <AppText style={styles.summaryBarSub}>
-                  {savingsVaults.length} Active Goal{savingsVaults.length === 1 ? '' : 's'}
-                </AppText>
+
+                <View style={styles.goalSummaryHalfRow}>
+                  <View style={styles.goalSummaryTile}>
+                    <AppText style={styles.goalSummaryTileLabel}>Total saved</AppText>
+                    <AppText style={[styles.goalSummaryTileVal, { color: expenseColors.accentGreen }]}>
+                      {sym}{totalSavedInVaults.toLocaleString('en-IN')}
+                    </AppText>
+                  </View>
+                  <View style={styles.goalSummaryTile}>
+                    <AppText style={styles.goalSummaryTileLabel}>
+                      {totalMonthlyGoalTarget > 0 ? 'Monthly reserved' : 'Total target'}
+                    </AppText>
+                    <AppText style={styles.goalSummaryTileVal}>
+                      {sym}{(totalMonthlyGoalTarget > 0 ? totalMonthlyGoalTarget : totalVaultTarget).toLocaleString('en-IN')}
+                      {totalMonthlyGoalTarget > 0 ? '/mo' : ''}
+                    </AppText>
+                  </View>
+                </View>
               </View>
 
-              {/* Month-End Leftover Surplus Suggestion Banner */}
-              {showSurplusBanner && (
-                <View style={styles.surplusBanner}>
-                  <View style={styles.surplusBannerHeader}>
-                    <Sparkles size={14} color="#A9DFBF" />
-                    <AppText style={styles.surplusBannerTitle}>MONTHLY LEFTOVER BUDGET</AppText>
-                  </View>
-                  <AppText style={styles.surplusBannerDesc}>
-                    You have <AppText style={{ color: '#FFFFFF', fontWeight: '800' }}>{sym}{realSurplus.toLocaleString('en-IN')}</AppText> left from your {sym}{monthlyBudget.toLocaleString('en-IN')} monthly budget. Move leftover cash into goals:
-                  </AppText>
-                  <View style={styles.surplusBannerBtns}>
-                    {savingsVaults.slice(0, 2).map((v) => (
-                      <TouchableOpacity
-                        key={v.id}
-                        style={styles.surplusActionBtn}
-                        activeOpacity={0.8}
-                        onPress={() => openDeposit(v, realSurplus)}
-                      >
-                        <AppText style={styles.surplusActionBtnText}>
-                          Save to {v.emoji} {v.name}
-                        </AppText>
-                      </TouchableOpacity>
-                    ))}
-                    {savingsVaults.length >= 2 && (
-                      <TouchableOpacity
-                        style={styles.surplusSplitBtn}
-                        activeOpacity={0.8}
-                        onPress={() => {
-                          const half = Math.round(realSurplus / 2);
-                          openDeposit(savingsVaults[0], half);
-                        }}
-                      >
-                        <AppText style={styles.surplusSplitBtnText}>
-                          Split & Save ({sym}{Math.round(realSurplus / 2).toLocaleString('en-IN')} each)
-                        </AppText>
-                      </TouchableOpacity>
-                    )}
-                  </View>
-                </View>
-              )}
-
-              <AppText style={styles.sectionTitle}>SAVINGS VAULTS & POCKETS</AppText>
+              <AppText style={styles.sectionTitle}>Savings goals</AppText>
 
               {savingsVaults.length === 0 ? (
                 <View style={styles.emptyGoalsBox}>
-                  <PiggyBank size={36} color="#FF9D66" />
-                  <AppText style={styles.emptyGoalsTitle}>No Savings Goals Yet</AppText>
+                  <PiggyBank size={32} color={expenseColors.accentPeach} strokeWidth={1.75} />
+                  <AppText style={styles.emptyGoalsTitle}>No savings goals yet</AppText>
                   <AppText style={styles.emptyGoalsSub}>
-                    Create goals like Emergency Fund, Travel, or Gadgets to ringfence your savings from your daily spend!
+                    Create dedicated buckets for an emergency fund, trips, or big purchases.
                   </AppText>
                   <TouchableOpacity
                     style={styles.emptyCreateBtn}
-                    onPress={() => setShowNewGoalModal(true)}
-                    activeOpacity={0.8}
+                    onPress={openCreateGoal}
+                    activeOpacity={0.85}
                   >
-                    <Plus size={16} color="#0D0E12" strokeWidth={2.5} />
-                    <AppText style={styles.emptyCreateBtnText}>Create First Goal</AppText>
+                    <Plus size={15} color="#101114" strokeWidth={2.25} />
+                    <AppText style={styles.emptyCreateBtnText}>Create first goal</AppText>
                   </TouchableOpacity>
                 </View>
               ) : (
@@ -587,29 +913,10 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
                       ? Math.min(Math.round((vault.currentAmount / vault.targetAmount) * 100), 100)
                       : 0;
 
-                    // Monthly pace = deposits so far spread over the months since the first deposit (not a single month)
-                    const vaultDeposits = transactions.filter((t) => t.type === 'vault_deposit' && t.vaultId === vault.id);
-                    const firstDepositMs = vaultDeposits.reduce((min, t) => Math.min(min, new Date(t.date).getTime()), Infinity);
-                    const monthsSaving = Number.isFinite(firstDepositMs)
-                      ? Math.max(
-                          1,
-                          (new Date().getFullYear() - new Date(firstDepositMs).getFullYear()) * 12 +
-                            (new Date().getMonth() - new Date(firstDepositMs).getMonth()) +
-                            1
-                        )
-                      : 1;
-                    const vaultDepositsThisMonth = Math.round(vaultDeposits.reduce((sum, t) => sum + t.amount, 0) / monthsSaving);
-
                     const remainingTarget = Math.max(0, vault.targetAmount - vault.currentAmount);
-                    const estimatedMonths = vaultDepositsThisMonth > 0
-                      ? Math.max(1, Math.ceil(remainingTarget / vaultDepositsThisMonth))
-                      : null;
-
-                    const paceNote = vault.currentAmount >= vault.targetAmount
-                      ? '🎉 100% Target Completed!'
-                      : estimatedMonths
-                      ? `✨ ~${estimatedMonths} mos at current pace (${sym}${vaultDepositsThisMonth.toLocaleString('en-IN')}/mo)`
-                      : `💡 Save ${sym}${Math.ceil(remainingTarget / 12).toLocaleString('en-IN')}/mo to complete in 1 yr`;
+                    const statusSub = vault.currentAmount >= vault.targetAmount
+                      ? 'Goal reached'
+                      : `${sym}${remainingTarget.toLocaleString('en-IN')} remaining`;
 
                     const vaultActions: MenuAction[] = [
                       {
@@ -621,6 +928,11 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
                         id: 'withdraw',
                         title: 'Withdraw Funds',
                         image: 'arrow.up.right.circle.fill' as any,
+                      },
+                      {
+                        id: 'edit',
+                        title: 'Edit Goal',
+                        image: 'pencil' as any,
                       },
                       {
                         id: 'delete',
@@ -641,6 +953,8 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
                             openDeposit(vault);
                           } else if (actionId === 'withdraw') {
                             openWithdraw(vault);
+                          } else if (actionId === 'edit') {
+                            openEditGoal(vault);
                           } else if (actionId === 'delete') {
                             handleDeleteVault(vault);
                           }
@@ -653,11 +967,21 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
                               <AppText style={styles.goalEmojiText}>{vault.emoji}</AppText>
                             </View>
                             <View style={styles.goalInfoCol}>
-                              <AppText style={styles.goalName}>{vault.name}</AppText>
-                              <AppText style={styles.goalTargetText}>
-                                Target: {sym}{vault.targetAmount.toLocaleString('en-IN')}
+                              <AppText style={styles.goalName} numberOfLines={1}>{vault.name}</AppText>
+                              <AppText style={styles.goalTargetText} numberOfLines={1}>
+                                {vault.monthlyTarget && vault.monthlyTarget > 0
+                                  ? `${sym}${vault.monthlyTarget.toLocaleString('en-IN')}/mo reserved`
+                                  : statusSub}
                               </AppText>
                             </View>
+                            <TouchableOpacity
+                              style={styles.goalEditIconBtn}
+                              onPress={() => openEditGoal(vault)}
+                              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                              accessibilityLabel={`Edit ${vault.name}`}
+                            >
+                              <Edit3 size={13} color="#8E919D" strokeWidth={1.75} />
+                            </TouchableOpacity>
                             <View style={[styles.goalPctPill, { backgroundColor: `${vault.color}20` }]}>
                               <AppText style={[styles.goalPctText, { color: vault.color }]}>
                                 {progressPct}%
@@ -678,37 +1002,47 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
                             />
                           </View>
 
-                          {/* Smart Pace Insight */}
-                          <AppText style={styles.goalPaceNote}>{paceNote}</AppText>
+                          {vault.monthlyTarget && vault.monthlyTarget > 0 ? (
+                            <AppText style={styles.goalPaceNote}>{statusSub}</AppText>
+                          ) : null}
 
-                          {/* Bottom Values & Buttons */}
-                          <View style={styles.goalBottomRow}>
-                            <View>
-                              <AppText style={styles.savedLabel}>SAVED</AppText>
+                          {/* 50-50 Saved / Target Breakdown */}
+                          <View style={styles.goalMetricsHalfRow}>
+                            <View style={styles.goalMetricTile}>
+                              <AppText style={styles.savedLabel}>Saved</AppText>
                               <AppText style={styles.savedValue}>
                                 {sym}{vault.currentAmount.toLocaleString('en-IN')}
                               </AppText>
                             </View>
-
-                            <View style={styles.goalActionBtns}>
-                              {vault.currentAmount > 0 && (
-                                <TouchableOpacity
-                                  style={styles.goalWithdrawBtn}
-                                  onPress={() => openWithdraw(vault)}
-                                >
-                                  <ArrowUpRight size={13} color="#A0A5B5" />
-                                  <AppText style={styles.goalWithdrawBtnText}>Withdraw</AppText>
-                                </TouchableOpacity>
-                              )}
-
-                              <TouchableOpacity
-                                style={[styles.goalDepositBtn, { backgroundColor: vault.color }]}
-                                onPress={() => openDeposit(vault)}
-                              >
-                                <Plus size={13} color="#0D0E12" strokeWidth={3} />
-                                <AppText style={styles.goalDepositBtnText}>Save</AppText>
-                              </TouchableOpacity>
+                            <View style={styles.goalMetricTile}>
+                              <AppText style={styles.savedLabel}>Target</AppText>
+                              <AppText style={styles.targetValue}>
+                                {sym}{vault.targetAmount.toLocaleString('en-IN')}
+                              </AppText>
                             </View>
+                          </View>
+
+                          {/* Actions Row */}
+                          <View style={styles.goalActionBtns}>
+                            {vault.currentAmount > 0 && (
+                              <TouchableOpacity
+                                style={styles.goalWithdrawBtn}
+                                onPress={() => openWithdraw(vault)}
+                                activeOpacity={0.8}
+                              >
+                                <ArrowUpRight size={13} color="#A2A5B0" strokeWidth={1.75} />
+                                <AppText style={styles.goalWithdrawBtnText}>Withdraw</AppText>
+                              </TouchableOpacity>
+                            )}
+
+                            <TouchableOpacity
+                              style={[styles.goalDepositBtn, { backgroundColor: vault.color }]}
+                              onPress={() => openDeposit(vault)}
+                              activeOpacity={0.85}
+                            >
+                              <Plus size={13} color="#101114" strokeWidth={2.5} />
+                              <AppText style={styles.goalDepositBtnText}>Save</AppText>
+                            </TouchableOpacity>
                           </View>
                         </View>
                       </NativeLiquidMenu>
@@ -719,6 +1053,7 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
             </>
           )}
         </ScrollView>
+        </KeyboardAvoidingView>
 
         {/* Edit / Add Account Modal */}
         <EditAccountModal
@@ -726,270 +1061,6 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
           account={selectedAccountForEdit}
           onClose={() => setShowEditModal(false)}
         />
-
-        {/* Quick Deposit / Withdraw Overlay Sheet */}
-        {showActionModal && (
-          <View style={StyleSheet.absoluteFill}>
-            <TouchableOpacity
-              style={styles.modalBackdrop}
-              activeOpacity={1}
-              onPress={() => {
-                Keyboard.dismiss();
-                setShowActionModal(false);
-              }}
-            />
-
-            <KeyboardAvoidingView
-              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-              style={styles.sheetOverlayContainer}
-              pointerEvents="box-none"
-            >
-              <View style={styles.sheetContent}>
-                <View style={styles.sheetHandle} />
-
-                <View style={styles.sheetHeaderRow}>
-                  <View style={styles.sheetHeaderLeft}>
-                    <AppText style={styles.sheetEmoji}>{selectedVault?.emoji}</AppText>
-                    <View>
-                      <AppText style={styles.sheetTitle}>
-                        {actionType === 'deposit' ? 'Save to' : 'Withdraw from'} {selectedVault?.name}
-                      </AppText>
-                      <AppText style={styles.sheetSub}>
-                        Saved: {sym}{selectedVault?.currentAmount.toLocaleString('en-IN')} / {sym}{selectedVault?.targetAmount.toLocaleString('en-IN')}
-                      </AppText>
-                    </View>
-                  </View>
-
-                  <TouchableOpacity
-                    style={styles.sheetCloseBtn}
-                    onPress={() => {
-                      Keyboard.dismiss();
-                      setShowActionModal(false);
-                    }}
-                  >
-                    <X size={16} color="#A0A5B5" />
-                  </TouchableOpacity>
-                </View>
-
-                <View style={styles.amountInputContainer}>
-                  <AppText style={styles.amountCurrencySymbol}>{sym}</AppText>
-                  <TextInput
-                    style={styles.amountInput}
-                    placeholder="0"
-                    placeholderTextColor="#555866"
-                    keyboardType="decimal-pad"
-                    returnKeyType="done"
-                    onSubmitEditing={Keyboard.dismiss}
-                    value={actionAmount}
-                    onChangeText={setActionAmount}
-                    autoFocus
-                  />
-                </View>
-
-                <View style={styles.presetChipsRow}>
-                  {[500, 1000, 2000, 5000].map((amt) => (
-                    <TouchableOpacity
-                      key={amt}
-                      style={styles.presetChip}
-                      onPress={() => {
-                        Haptics.selectionAsync().catch(() => {});
-                        setActionAmount(amt.toString());
-                        Keyboard.dismiss();
-                      }}
-                    >
-                      <AppText style={styles.presetChipText}>+{sym}{amt.toLocaleString('en-IN')}</AppText>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-
-                {accounts.length > 0 && (
-                  <View style={styles.accountSelectSection}>
-                    <AppText style={styles.accountSelectLabel}>
-                      {actionType === 'deposit' ? 'DEDUCT FROM ACCOUNT' : 'TRANSFER INTO ACCOUNT'}
-                    </AppText>
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-                      {accounts.map((acc) => {
-                        const isSelected = sourceAccountId === acc.id;
-                        return (
-                          <TouchableOpacity
-                            key={acc.id}
-                            style={[styles.accountPill, isSelected && styles.accountPillActive]}
-                            onPress={() => {
-                              Haptics.selectionAsync().catch(() => {});
-                              setSourceAccountId(acc.id);
-                              Keyboard.dismiss();
-                            }}
-                          >
-                            <AppText style={[styles.accountPillText, isSelected && styles.accountPillTextActive]}>
-                              {acc.name} ({sym}{acc.balance.toLocaleString('en-IN')})
-                            </AppText>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </ScrollView>
-                  </View>
-                )}
-
-                <TouchableOpacity
-                  style={[
-                    styles.confirmActionBtn,
-                    { backgroundColor: selectedVault?.color || expenseColors.accentPeach },
-                  ]}
-                  onPress={handleConfirmAction}
-                  activeOpacity={0.85}
-                >
-                  <PiggyBank size={18} color="#0D0E12" strokeWidth={2.5} />
-                  <AppText style={styles.confirmActionBtnText}>
-                    {actionType === 'deposit' ? `Confirm & Save in ${selectedVault?.name}` : 'Confirm Withdrawal'}
-                  </AppText>
-                </TouchableOpacity>
-              </View>
-            </KeyboardAvoidingView>
-          </View>
-        )}
-
-        {/* Create New Goal Overlay Sheet */}
-        {showNewGoalModal && (
-          <View style={StyleSheet.absoluteFill}>
-            <TouchableOpacity
-              style={styles.modalBackdrop}
-              activeOpacity={1}
-              onPress={() => {
-                Keyboard.dismiss();
-                setShowNewGoalModal(false);
-              }}
-            />
-
-            <KeyboardAvoidingView
-              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-              style={styles.sheetOverlayContainer}
-              pointerEvents="box-none"
-            >
-              <View style={styles.sheetContent}>
-                <View style={styles.sheetHandle} />
-
-                <View style={styles.sheetHeaderRow}>
-                  <View>
-                    <AppText style={styles.sheetTitle}>Create Savings Goal</AppText>
-                    <AppText style={styles.sheetSub}>Isolate funds for emergency, travel or dreams</AppText>
-                  </View>
-
-                  <TouchableOpacity
-                    style={styles.sheetCloseBtn}
-                    onPress={() => {
-                      Keyboard.dismiss();
-                      setShowNewGoalModal(false);
-                    }}
-                  >
-                    <X size={16} color="#A0A5B5" />
-                  </TouchableOpacity>
-                </View>
-
-                <View style={styles.inputGroup}>
-                  <AppText style={styles.fieldLabel}>QUICK SUGGESTIONS / TEMPLATES</AppText>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 2 }}>
-                    {GOAL_TEMPLATES.map((tmpl) => (
-                      <TouchableOpacity
-                        key={tmpl.name}
-                        style={styles.templateChip}
-                        onPress={() => {
-                          Haptics.selectionAsync().catch(() => {});
-                          setGoalEmoji(tmpl.emoji);
-                          setGoalName(tmpl.name);
-                          setGoalTarget(tmpl.target);
-                          setGoalColor(tmpl.color);
-                          Keyboard.dismiss();
-                        }}
-                        activeOpacity={0.75}
-                      >
-                        <AppText style={styles.templateChipEmoji}>{tmpl.emoji}</AppText>
-                        <AppText style={styles.templateChipText}>{tmpl.name}</AppText>
-                        <AppText style={styles.templateChipTarget}>
-                          {sym}{parseInt(tmpl.target, 10).toLocaleString('en-IN')}
-                        </AppText>
-                      </TouchableOpacity>
-                    ))}
-                  </ScrollView>
-                </View>
-
-                <View style={styles.inputGroup}>
-                  <AppText style={styles.fieldLabel}>CHOOSE ICON</AppText>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 2 }}>
-                    {EMOJI_OPTIONS.map((e) => (
-                      <TouchableOpacity
-                        key={e}
-                        style={[styles.emojiPickItem, goalEmoji === e && styles.emojiPickItemActive]}
-                        onPress={() => {
-                          Haptics.selectionAsync().catch(() => {});
-                          setGoalEmoji(e);
-                        }}
-                      >
-                        <AppText style={styles.emojiPickText}>{e}</AppText>
-                      </TouchableOpacity>
-                    ))}
-                  </ScrollView>
-                </View>
-
-                <View style={styles.inputGroup}>
-                  <AppText style={styles.fieldLabel}>GOAL NAME</AppText>
-                  <TextInput
-                    style={styles.formInput}
-                    placeholder="e.g. Emergency Fund, Goa Trip, MacBook"
-                    placeholderTextColor="#555866"
-                    value={goalName}
-                    returnKeyType="next"
-                    onChangeText={setGoalName}
-                  />
-                </View>
-
-                <View style={styles.inputGroup}>
-                  <AppText style={styles.fieldLabel}>TARGET AMOUNT ({sym})</AppText>
-                  <TextInput
-                    style={styles.formInput}
-                    placeholder="e.g. 50000"
-                    placeholderTextColor="#555866"
-                    keyboardType="decimal-pad"
-                    returnKeyType="done"
-                    onSubmitEditing={Keyboard.dismiss}
-                    value={goalTarget}
-                    onChangeText={setGoalTarget}
-                  />
-                </View>
-
-                <View style={styles.inputGroup}>
-                  <AppText style={styles.fieldLabel}>THEME COLOR</AppText>
-                  <View style={styles.colorsRow}>
-                    {COLOR_OPTIONS.map((c) => (
-                      <TouchableOpacity
-                        key={c}
-                        style={[
-                          styles.colorDot,
-                          { backgroundColor: c },
-                          goalColor === c && styles.colorDotActive,
-                        ]}
-                        onPress={() => {
-                          Haptics.selectionAsync().catch(() => {});
-                          setGoalColor(c);
-                        }}
-                      >
-                        {goalColor === c && <Check size={12} color="#0D0E12" strokeWidth={3} />}
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                </View>
-
-                <TouchableOpacity
-                  style={styles.createGoalBtn}
-                  onPress={handleCreateGoal}
-                  activeOpacity={0.85}
-                >
-                  <Sparkles size={16} color="#0D0E12" />
-                  <AppText style={styles.createGoalBtnText}>Create Savings Goal</AppText>
-                </TouchableOpacity>
-              </View>
-            </KeyboardAvoidingView>
-          </View>
-        )}
       </View>
     </Modal>
   );
@@ -1016,36 +1087,61 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  headerBackBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    minWidth: 64,
+    height: 36,
+  },
+  headerBackText: {
+    color: '#EDEDED',
+    fontSize: 15,
+    fontWeight: '500',
+  },
+  headerBackSpacer: {
+    minWidth: 64,
+  },
+  drillHeaderTitle: {
+    flex: 1,
+    color: '#EDEDED',
+    fontSize: 16,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
   tabSegment: {
     flexDirection: 'row',
-    backgroundColor: '#1E202B',
-    borderRadius: 14,
+    backgroundColor: '#171920',
+    borderRadius: 12,
     padding: 3,
-    gap: 4,
+    gap: 3,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
   },
   tabBtn: {
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     paddingVertical: 6,
-    borderRadius: 11,
+    borderRadius: 9,
   },
   tabBtnActive: {
-    backgroundColor: '#FF9D66',
+    backgroundColor: expenseColors.accentPeach,
   },
   tabBtnText: {
-    color: '#8E95A5',
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.5,
+    color: '#8E919D',
+    fontSize: 12,
+    fontWeight: '500',
   },
   tabBtnTextActive: {
-    color: '#0D0E12',
-    fontWeight: '800',
+    color: '#101114',
+    fontWeight: '600',
   },
   addBtn: {
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: '#232633',
+    backgroundColor: '#171920',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.07)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1272,141 +1368,224 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 
-  // Goals List Styles
-  goalsListStack: {
-    gap: 14,
+  // Goals List Styles (Quiet matte #171920 / #20232C + 50-50 tiles, preserving vault colors)
+  goalSummaryCard: {
+    backgroundColor: '#171920',
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.07)',
+    gap: 10,
   },
-  goalCard: {
-    backgroundColor: '#1A1D23',
-    borderRadius: 18,
-    padding: 16,
+  goalSummaryHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  goalSummaryHeaderTitle: {
+    color: '#EDEDED',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  goalSummaryHeaderSub: {
+    color: '#8E919D',
+    fontSize: 12,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
+  },
+  goalSummaryHalfRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  goalSummaryTile: {
+    flex: 1,
+    backgroundColor: '#20232C',
+    borderRadius: 12,
+    padding: 12,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.06)',
+    gap: 4,
+  },
+  goalSummaryTileLabel: {
+    color: '#8E919D',
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  goalSummaryTileVal: {
+    color: '#EDEDED',
+    fontSize: 16,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  goalsListStack: {
+    gap: 12,
+  },
+  goalCard: {
+    backgroundColor: '#171920',
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   goalTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
     marginBottom: 12,
   },
   goalEmojiBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#202330',
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: '#20232C',
     alignItems: 'center',
     justifyContent: 'center',
   },
   goalEmojiText: {
-    fontSize: 20,
+    fontSize: 18,
   },
   goalInfoCol: {
     flex: 1,
+    minWidth: 0,
   },
   goalName: {
-    color: '#FFFFFF',
+    color: '#EDEDED',
     fontSize: 15,
     lineHeight: 19,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   goalTargetText: {
-    color: '#707587',
-    fontSize: 11,
-    lineHeight: 15,
-    marginTop: 2,
+    color: '#8E919D',
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 1,
+    fontVariant: ['tabular-nums'],
   },
   goalPctPill: {
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 8,
   },
+  goalEditIconBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    backgroundColor: '#20232C',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+  },
   goalPctText: {
-    fontSize: 11,
-    fontWeight: '800',
+    fontSize: 12,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   progressBarTrack: {
     height: 6,
     borderRadius: 3,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: '#20232C',
     overflow: 'hidden',
-    marginBottom: 14,
+    marginBottom: 10,
   },
   progressBarFill: {
     height: '100%',
     borderRadius: 3,
   },
-  goalBottomRow: {
+  goalMetricsHalfRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 10,
+    marginBottom: 12,
+  },
+  goalMetricTile: {
+    flex: 1,
+    backgroundColor: '#20232C',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.05)',
+    gap: 2,
   },
   savedLabel: {
-    color: '#656A7B',
-    fontSize: 9,
-    lineHeight: 11,
-    fontWeight: '800',
-    letterSpacing: 0.5,
+    color: '#8E919D',
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '500',
   },
   savedValue: {
-    color: '#FFFFFF',
-    fontSize: 16,
+    color: '#EDEDED',
+    fontSize: 15,
     lineHeight: 20,
-    fontWeight: '800',
-    marginTop: 2,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  targetValue: {
+    color: '#A2A5B0',
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   goalActionBtns: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
   },
   goalWithdrawBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#202330',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 12,
+    justifyContent: 'center',
+    gap: 5,
+    backgroundColor: '#20232C',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   goalWithdrawBtnText: {
-    color: '#A0A5B5',
-    fontSize: 11,
-    fontWeight: '700',
+    color: '#EDEDED',
+    fontSize: 13,
+    fontWeight: '500',
   },
   goalDepositBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    justifyContent: 'center',
+    gap: 5,
     paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 12,
+    paddingVertical: 9,
+    borderRadius: 10,
   },
   goalDepositBtnText: {
-    color: '#0D0E12',
-    fontSize: 11,
-    fontWeight: '800',
+    color: '#101114',
+    fontSize: 13,
+    fontWeight: '600',
   },
   emptyGoalsBox: {
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#1A1D23',
-    borderRadius: 20,
+    backgroundColor: '#171920',
+    borderRadius: 16,
     padding: 28,
-    marginTop: 10,
+    marginTop: 6,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   emptyGoalsTitle: {
-    color: '#FFFFFF',
+    color: '#EDEDED',
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
     marginTop: 12,
     marginBottom: 6,
   },
   emptyGoalsSub: {
-    color: '#707587',
-    fontSize: 12,
-    lineHeight: 17,
+    color: '#8E919D',
+    fontSize: 13,
+    lineHeight: 18,
     textAlign: 'center',
     marginBottom: 18,
   },
@@ -1414,158 +1593,176 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#FF9D66',
+    backgroundColor: expenseColors.accentPeach,
     paddingHorizontal: 16,
     paddingVertical: 10,
-    borderRadius: 14,
+    borderRadius: 12,
   },
   emptyCreateBtnText: {
-    color: '#0D0E12',
-    fontSize: 13,
-    fontWeight: '800',
+    color: '#101114',
+    fontSize: 14,
+    fontWeight: '600',
   },
 
-  // Modal Sheet Styles
-  modalBackdrop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
-  },
-  sheetOverlayContainer: {
+  // In-Sheet Drill-In Views
+  drillContainer: {
     flex: 1,
-    justifyContent: 'flex-end',
-  },
-  sheetContent: {
-    backgroundColor: '#1A1D23',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: Platform.OS === 'ios' ? 36 : 24,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  sheetHandle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    alignSelf: 'center',
-    marginBottom: 16,
-  },
-  sheetHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 20,
+    gap: 18,
   },
-  sheetHeaderLeft: {
+  drillFormBody: {
+    gap: 14,
+  },
+  goalPreviewCard: {
+    backgroundColor: '#171920',
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.07)',
+  },
+  goalFormCard: {
+    backgroundColor: '#171920',
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.07)',
+  },
+  drillGoalContextCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    flex: 1,
+    backgroundColor: '#171920',
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
-  sheetEmoji: {
-    fontSize: 28,
-  },
-  sheetTitle: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    lineHeight: 20,
-    fontWeight: '800',
-  },
-  sheetSub: {
-    color: '#707587',
-    fontSize: 11,
-    lineHeight: 15,
-    marginTop: 2,
-  },
-  sheetCloseBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: '#202330',
+  subSheetEmojiBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#20232C',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.07)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  sheetEmoji: {
+    fontSize: 22,
+  },
+  sheetTitle: {
+    color: '#EDEDED',
+    fontSize: 16,
+    lineHeight: 21,
+    fontWeight: '600',
+  },
+  sheetSub: {
+    color: '#8E919D',
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 2,
+    fontVariant: ['tabular-nums'],
   },
   amountInputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#101114',
+    backgroundColor: '#171920',
     borderRadius: 16,
-    paddingVertical: 16,
+    paddingVertical: 18,
     paddingHorizontal: 20,
-    marginBottom: 14,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   amountCurrencySymbol: {
-    color: '#FF9D66',
+    color: expenseColors.accentPeach,
     fontSize: 32,
     lineHeight: 38,
-    fontWeight: '800',
+    fontWeight: '500',
     marginRight: 6,
   },
   amountInput: {
-    color: '#FFFFFF',
+    color: '#EDEDED',
     fontSize: 32,
     lineHeight: 38,
-    fontWeight: '800',
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
+    includeFontPadding: false,
+    paddingVertical: 0,
     minWidth: 100,
   },
   presetChipsRow: {
     flexDirection: 'row',
     gap: 8,
-    marginBottom: 18,
   },
   presetChip: {
     flex: 1,
-    backgroundColor: '#202330',
-    paddingVertical: 8,
+    backgroundColor: '#171920',
+    paddingVertical: 9,
     borderRadius: 10,
     alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   presetChipText: {
-    color: '#E0E3EB',
+    color: '#EDEDED',
     fontSize: 12,
-    lineHeight: 15,
-    fontWeight: '700',
+    lineHeight: 16,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
   },
   accountSelectSection: {
-    marginBottom: 20,
+    gap: 8,
+  },
+  allocatedMonthCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#171920',
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.07)',
+  },
+  allocatedMonthTitle: {
+    color: '#8E919D',
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  allocatedMonthSubtitle: {
+    color: '#EDEDED',
+    fontSize: 13,
+    fontWeight: '500',
+    marginTop: 2,
+    lineHeight: 17,
   },
   accountSelectLabel: {
-    color: '#656A7B',
-    fontSize: 10,
-    lineHeight: 13,
-    fontWeight: '800',
-    letterSpacing: 1.0,
-    marginBottom: 8,
+    color: '#8E919D',
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '500',
   },
   accountPill: {
-    backgroundColor: '#202330',
+    backgroundColor: '#171920',
     paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: 'transparent',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   accountPillActive: {
-    backgroundColor: 'rgba(255, 157, 102, 0.15)',
-    borderColor: '#FF9D66',
+    backgroundColor: 'rgba(248, 177, 149, 0.14)',
+    borderColor: expenseColors.accentPeach,
   },
   accountPillText: {
-    color: '#A0A5B5',
-    fontSize: 11,
-    fontWeight: '600',
+    color: '#8E919D',
+    fontSize: 12,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
   },
   accountPillTextActive: {
-    color: '#FF9D66',
-    fontWeight: '700',
+    color: expenseColors.accentPeach,
+    fontWeight: '600',
   },
   confirmActionBtn: {
     flexDirection: 'row',
@@ -1573,26 +1770,23 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     paddingVertical: 14,
-    borderRadius: 16,
+    borderRadius: 14,
   },
   confirmActionBtnText: {
-    color: '#0D0E12',
-    fontSize: 14,
-    lineHeight: 18,
-    fontWeight: '800',
-  },
-  formRow: {
-    marginBottom: 16,
+    color: '#101114',
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '600',
   },
   emojiPickItem: {
     width: 44,
     height: 44,
-    borderRadius: 22,
-    backgroundColor: '#202330',
+    borderRadius: 14,
+    backgroundColor: '#20232C',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: 'transparent',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   emojiPickItemActive: {
     borderColor: expenseColors.accentGreen,
@@ -1605,36 +1799,52 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     gap: 6,
   },
+  goalFormHalfRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  goalFormHalfCol: {
+    flex: 1,
+    gap: 6,
+  },
   fieldLabel: {
-    color: '#7E8394',
+    color: '#8E919D',
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '500',
+  },
+  fieldHint: {
+    color: '#656A7B',
     fontSize: 11,
     lineHeight: 15,
-    fontWeight: '700',
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
+    marginTop: 2,
   },
   formInput: {
-    backgroundColor: '#1E202B',
-    borderRadius: 14,
+    backgroundColor: '#20232C',
+    borderRadius: 12,
     paddingHorizontal: 14,
-    height: 48,
-    color: '#FFFFFF',
+    paddingVertical: 12,
+    color: '#EDEDED',
     fontSize: 14,
-    fontWeight: '600',
+    lineHeight: 19,
+    fontWeight: '500',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.07)',
+    includeFontPadding: false,
     textAlignVertical: 'center',
-    paddingVertical: 0,
+  },
+  formNumericInput: {
+    fontVariant: ['tabular-nums'],
   },
   colorsRow: {
     flexDirection: 'row',
     gap: 12,
-    paddingVertical: 6,
+    paddingVertical: 4,
   },
   colorDot: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1642,109 +1852,26 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: '#FFFFFF',
   },
-  templateChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#1E232B',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#2D333F',
-    gap: 6,
-  },
-  templateChipEmoji: {
-    fontSize: 14,
-  },
-  templateChipText: {
-    color: '#E5E7EB',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  templateChipTarget: {
-    color: '#9CA3AF',
-    fontSize: 11,
-    fontWeight: '600',
-  },
   createGoalBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: '#FF9D66',
+    backgroundColor: expenseColors.accentPeach,
     paddingVertical: 14,
-    borderRadius: 16,
-    marginTop: 8,
+    borderRadius: 14,
   },
   createGoalBtnText: {
-    color: '#0D0E12',
-    fontSize: 14,
-    lineHeight: 18,
-    fontWeight: '800',
-  },
-
-  // ── Month-End Surplus Banner & Goal Pace ──
-  surplusBanner: {
-    backgroundColor: '#1E232B',
-    borderRadius: 18,
-    padding: 14,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(169, 223, 191, 0.3)',
-    gap: 8,
-  },
-  surplusBannerHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  surplusBannerTitle: {
-    color: '#A9DFBF',
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-  },
-  surplusBannerDesc: {
-    color: '#9CA3AF',
-    fontSize: 11,
-    lineHeight: 16,
-  },
-  surplusBannerBtns: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 4,
-  },
-  surplusActionBtn: {
-    backgroundColor: 'rgba(169, 223, 191, 0.15)',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(169, 223, 191, 0.3)',
-  },
-  surplusActionBtnText: {
-    color: '#A9DFBF',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  surplusSplitBtn: {
-    backgroundColor: 'rgba(255, 157, 102, 0.15)',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 157, 102, 0.3)',
-  },
-  surplusSplitBtnText: {
-    color: '#FF9D66',
-    fontSize: 11,
-    fontWeight: '700',
+    color: '#101114',
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '600',
   },
   goalPaceNote: {
     color: '#8E919D',
-    fontSize: 11,
-    fontWeight: '500',
+    fontSize: 12,
+    fontWeight: '400',
     marginBottom: 10,
+    fontVariant: ['tabular-nums'],
   },
 });

@@ -2,6 +2,7 @@ import { create } from "zustand";
 import AsyncStorage from "@/utils/storage";
 import type { ShareGroup } from "@/types/shared";
 import type { PendingTransaction } from "@/types/expense";
+import { comparePendingTransactionsDesc } from "@/utils/financialParser";
 import { isSupabaseConfigured, updateMyName } from "@/api/supabase";
 import { logAction, logException } from "@/utils/auditLog";
 
@@ -82,8 +83,13 @@ interface SettingsState {
   autoTrackDefaultAccountId: string | null;
   setAutoTrackDefaultAccountId: (id: string | null) => Promise<void>;
   pendingTransactions: PendingTransaction[];
+  dismissedPendingIds: string[];
   addPendingTransaction: (tx: PendingTransaction) => Promise<void>;
-  dismissPendingTransaction: (id: string) => Promise<void>;
+  updatePendingTransaction: (
+    id: string,
+    patch: Partial<Pick<PendingTransaction, 'merchant' | 'suggestedCategoryId' | 'suggestedAccountId'>>
+  ) => Promise<void>;
+  dismissPendingTransaction: (id: string, opts?: { remember?: boolean }) => Promise<void>;
   clearAllPendingTransactions: () => Promise<void>;
 
   // Reset & Load
@@ -150,6 +156,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   autoTrackAutoApprove: false,
   autoTrackDefaultAccountId: null,
   pendingTransactions: [],
+  dismissedPendingIds: [],
 
   setUserName: async (userName) => { set({ userName }); await save({ userName }); await saveNameToServer(userName); if (userName) logAction('settings', 'Display name updated'); },
   setUserEmail: async (userEmail) => { set({ userEmail }); await save({ userEmail }); if (userEmail) logAction('settings', 'Profile email updated'); },
@@ -186,10 +193,15 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
   addPendingTransaction: async (tx) => {
     const current = get().pendingTransactions || [];
+    const dismissed = get().dismissedPendingIds || [];
+    if (dismissed.includes(tx.id)) {
+      return;
+    }
     const existingIndex = current.findIndex((item) => item.id === tx.id);
     if (existingIndex >= 0) {
       const updated = [...current];
       updated[existingIndex] = tx;
+      updated.sort(comparePendingTransactionsDesc);
       set({ pendingTransactions: updated });
       await save({ pendingTransactions: updated });
       return;
@@ -206,16 +218,35 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
           Math.abs(item.timestamp - tx.timestamp) < 60000
       );
     if (isNearDuplicate) return;
-    const updated = [tx, ...current];
+    const updated = [tx, ...current].sort(comparePendingTransactionsDesc);
     set({ pendingTransactions: updated });
     await save({ pendingTransactions: updated });
     logAction('transaction', 'Added pending auto-tracked transaction', { id: tx.id, amount: tx.amount });
   },
-  dismissPendingTransaction: async (id) => {
+  updatePendingTransaction: async (id, patch) => {
     const current = get().pendingTransactions || [];
-    const updated = current.filter((item) => item.id !== id);
+    const idx = current.findIndex((item) => item.id === id);
+    if (idx < 0) return;
+    const updated = [...current];
+    updated[idx] = { ...updated[idx], ...patch };
     set({ pendingTransactions: updated });
     await save({ pendingTransactions: updated });
+  },
+  dismissPendingTransaction: async (id, opts) => {
+    const current = get().pendingTransactions || [];
+    const updated = current.filter((item) => item.id !== id);
+    const shouldRemember = opts?.remember !== false;
+    if (!shouldRemember) {
+      set({ pendingTransactions: updated });
+      await save({ pendingTransactions: updated });
+      return;
+    }
+    const existingDismissed = get().dismissedPendingIds || [];
+    const nextDismissed = existingDismissed.includes(id)
+      ? existingDismissed
+      : [...existingDismissed, id].slice(-500);
+    set({ pendingTransactions: updated, dismissedPendingIds: nextDismissed });
+    await save({ pendingTransactions: updated, dismissedPendingIds: nextDismissed });
   },
   clearAllPendingTransactions: async () => {
     set({ pendingTransactions: [] });
@@ -275,6 +306,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       autoTrackAutoApprove: false,
       autoTrackDefaultAccountId: null as string | null,
       pendingTransactions: [] as PendingTransaction[],
+      dismissedPendingIds: [] as string[],
     };
     set(cleanSettings);
     await AsyncStorage.removeItem(STORAGE_KEY);
@@ -322,7 +354,10 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
           autoTrackSmsEnabled: p.autoTrackSmsEnabled ?? false,
           autoTrackAutoApprove: p.autoTrackAutoApprove ?? false,
           autoTrackDefaultAccountId: p.autoTrackDefaultAccountId ?? null,
-          pendingTransactions: Array.isArray(p.pendingTransactions) ? p.pendingTransactions : [],
+          pendingTransactions: Array.isArray(p.pendingTransactions)
+            ? [...p.pendingTransactions].sort(comparePendingTransactionsDesc)
+            : [],
+          dismissedPendingIds: Array.isArray(p.dismissedPendingIds) ? p.dismissedPendingIds : [],
         });
       } else {
         // First run (or pre-v3): honor a legacy single-group entry if present.

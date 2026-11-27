@@ -22,31 +22,38 @@ export type Duration = typeof duration;
 // ─── Spring configs ────────────────────────────────────────────────
 
 export const springConfig = {
-  /** Snappy, button-like response. */
+  /** Snappy, button-like response (critically damped, zero bounce). */
   button: {
-    damping: 15,
-    stiffness: 300,
-    mass: 0.5,
-  } as const,
-
-  /** Gentle, card-like entry. */
-  card: {
-    damping: 20,
-    stiffness: 180,
-    mass: 0.8,
-  } as const,
-
-  /** Default — good for most UI transitions. */
-  default: {
-    damping: 18,
-    stiffness: 200,
+    damping: 26,
+    stiffness: 320,
     mass: 0.7,
   } as const,
 
-  /** Bouncy — playful overshoot for success states. */
+  /** Card and press feedback (smooth, solid, Apple HIG feel). */
+  card: {
+    damping: 24,
+    stiffness: 240,
+    mass: 0.8,
+  } as const,
+
+  /** Default — fluid UI transitions. */
+  default: {
+    damping: 28,
+    stiffness: 280,
+    mass: 0.8,
+  } as const,
+
+  /** Sheet and modal transitions (critically damped, velvet glide). */
+  sheet: {
+    damping: 32,
+    stiffness: 280,
+    mass: 0.9,
+  } as const,
+
+  /** Subtle overshoot for playful micro-confirmations. */
   bouncy: {
-    damping: 9,
-    stiffness: 150,
+    damping: 18,
+    stiffness: 220,
     mass: 0.6,
   } as const,
 } as const;
@@ -55,11 +62,11 @@ export type SpringConfig = typeof springConfig;
 
 // ─── Button press ───────────────────────────────────────────────────
 
-/** Scale-down for interactive press feedback. */
-export const buttonPressScale = 0.97;
+/** Scale-down for interactive press feedback (2.5% compression). */
+export const buttonPressScale = 0.975;
 
-/** Scale-up on release (slight overshoot for "snap" feel). */
-export const buttonReleaseScale = 1.02;
+/** Scale-up on release (restores to resting 1.0 without rubber-banding). */
+export const buttonReleaseScale = 1.0;
 
 // ─── Card enter ─────────────────────────────────────────────────────
 
