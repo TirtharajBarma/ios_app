@@ -19,6 +19,7 @@ import {
   Plus,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Banknote,
   CreditCard,
   Wallet,
@@ -131,7 +132,8 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
   const [selectedVault, setSelectedVault] = useState<SavingsVault | null>(null);
   const [actionType, setActionType] = useState<'deposit' | 'withdraw'>('deposit');
   const [actionAmount, setActionAmount] = useState<string>('');
-  const [sourceAccountId, setSourceAccountId] = useState<string>(liquidAccounts[0]?.id || accounts[0]?.id || '');
+  const [sourceAccountId, setSourceAccountId] = useState<string>(liquidAccounts[0]?.id || '');
+  const selectedSourceAccount = liquidAccounts.find((account) => account.id === sourceAccountId);
   const [allocateDepositToNextMonth, setAllocateDepositToNextMonth] = useState<boolean>(false);
   const [showActionModal, setShowActionModal] = useState<boolean>(false);
 
@@ -194,8 +196,7 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
     setSelectedVault(vault);
     setActionType('deposit');
     setActionAmount(prefilledAmount ? prefilledAmount.toString() : '');
-    const firstLiquidAcc = accounts.find((a) => a.type !== 'credit' && a.statusType !== 'due' && !a.isArchived);
-    setSourceAccountId(firstLiquidAcc?.id || accounts[0]?.id || '');
+    setSourceAccountId(liquidAccounts[0]?.id || '');
     const activeMonth = useExpenseStore.getState().selectedMonth;
     const isViewingNextMonth =
       Boolean(activeMonth) && activeMonth.trim().toLowerCase() === nextCalMonthKey.trim().toLowerCase();
@@ -208,8 +209,7 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
     setSelectedVault(vault);
     setActionType('withdraw');
     setActionAmount('');
-    const firstLiquidAcc = accounts.find((a) => a.type !== 'credit' && a.statusType !== 'due' && !a.isArchived);
-    setSourceAccountId(firstLiquidAcc?.id || accounts[0]?.id || '');
+    setSourceAccountId(liquidAccounts[0]?.id || '');
     setShowActionModal(true);
     Haptics.selectionAsync().catch(() => {});
   };
@@ -256,6 +256,10 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
     const amt = parseFloat(actionAmount);
     if (isNaN(amt) || amt <= 0 || !selectedVault) {
       Alert.alert('Invalid Amount', 'Please enter a valid amount.');
+      return;
+    }
+    if (!liquidAccounts.some((account) => account.id === sourceAccountId)) {
+      Alert.alert('Select an Account', 'Add or select an active bank, cash, or wallet account first.');
       return;
     }
 
@@ -477,32 +481,52 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
                   ))}
                 </View>
 
-                {accounts.length > 0 && (
+                {liquidAccounts.length > 0 ? (
                   <View style={styles.accountSelectSection}>
                     <AppText style={styles.accountSelectLabel}>
                       {actionType === 'deposit' ? 'Deduct from account' : 'Transfer into account'}
                     </AppText>
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-                      {accounts.map((acc) => {
-                        const isSelected = sourceAccountId === acc.id;
-                        return (
-                          <TouchableOpacity
-                            key={acc.id}
-                            style={[styles.accountPill, isSelected && styles.accountPillActive]}
-                            onPress={() => {
-                              Haptics.selectionAsync().catch(() => {});
-                              setSourceAccountId(acc.id);
-                              Keyboard.dismiss();
-                            }}
-                          >
-                            <AppText style={[styles.accountPillText, isSelected && styles.accountPillTextActive]}>
-                              {acc.name} ({sym}{acc.balance.toLocaleString('en-IN')})
+                    <NativeLiquidMenu
+                      title={actionType === 'deposit' ? 'Deduct from account' : 'Transfer into account'}
+                      actions={liquidAccounts.map((account) => ({
+                        id: account.id,
+                        title: account.name,
+                        subLabel: `${sym}${account.balance.toLocaleString('en-IN')}`,
+                        state: sourceAccountId === account.id ? 'on' : 'off',
+                      }))}
+                      onSelect={(accountId) => {
+                        setSourceAccountId(accountId);
+                        Keyboard.dismiss();
+                      }}
+                    >
+                      <View
+                        style={styles.accountSelectTrigger}
+                        accessible
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          selectedSourceAccount
+                            ? `${actionType === 'deposit' ? 'Deduct from' : 'Transfer into'} ${selectedSourceAccount.name}, ${sym}${selectedSourceAccount.balance.toLocaleString('en-IN')}`
+                            : 'Choose an account'
+                        }
+                      >
+                        <View style={styles.accountSelectTriggerCopy}>
+                          <AppText style={styles.accountSelectTriggerName} numberOfLines={1}>
+                            {selectedSourceAccount?.name || 'Choose account'}
+                          </AppText>
+                          {selectedSourceAccount && (
+                            <AppText style={styles.accountSelectTriggerBalance} numberOfLines={1}>
+                              {sym}{selectedSourceAccount.balance.toLocaleString('en-IN')}
                             </AppText>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </ScrollView>
+                          )}
+                        </View>
+                        <ChevronDown size={18} color="#A0A5B5" />
+                      </View>
+                    </NativeLiquidMenu>
                   </View>
+                ) : (
+                  <AppText style={styles.noLiquidAccountText}>
+                    Add a bank, cash, or wallet account before saving to a goal.
+                  </AppText>
                 )}
 
                 {actionType === 'deposit' && (
@@ -535,9 +559,12 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
                 style={[
                   styles.confirmActionBtn,
                   { backgroundColor: selectedVault?.color || expenseColors.accentPeach },
+                  liquidAccounts.length === 0 && styles.confirmActionBtnDisabled,
                 ]}
                 onPress={handleConfirmAction}
                 activeOpacity={0.85}
+                disabled={liquidAccounts.length === 0}
+                accessibilityState={{ disabled: liquidAccounts.length === 0 }}
               >
                 <PiggyBank size={17} color="#101114" strokeWidth={2} />
                 <AppText style={styles.confirmActionBtnText}>
@@ -745,42 +772,23 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
                           <AppText style={styles.accountName} numberOfLines={1} ellipsizeMode="tail">
                             {account.name}
                           </AppText>
-                          {dueStatus?.hasDueInfo && (
-                            <View
-                              style={[
-                                styles.dueBadge,
-                                dueStatus.status === 'paid'
-                                  ? styles.dueBadgePaid
-                                  : dueStatus.isUrgent
-                                  ? styles.dueBadgeUrgent
-                                  : dueStatus.isUnbilled
-                                  ? styles.dueBadgeUnbilled
-                                  : styles.dueBadgeUpcoming,
-                              ]}
-                            >
-                              <AppText
-                                style={[
-                                  styles.dueBadgeText,
-                                  dueStatus.status === 'paid'
-                                    ? styles.dueBadgePaidText
-                                    : dueStatus.isUrgent
-                                    ? styles.dueBadgeUrgentText
-                                    : dueStatus.isUnbilled
-                                    ? styles.dueBadgeUnbilledText
-                                    : styles.dueBadgeUpcomingText,
-                                ]}
-                              >
-                                {dueStatus.badgeLabel}
-                              </AppText>
-                            </View>
-                          )}
                         </View>
                         {isCredit ? (
-                          <AppText style={onlyUnbilled ? styles.unbilledText : styles.dueText} numberOfLines={2}>
-                            {onlyUnbilled ? 'Spend' : 'Due'}: {sym}{(onlyUnbilled ? account.dueAmount || 0 : billedDue).toLocaleString('en-IN')}
-                            {dueStatus?.dueDateFormatted ? ` • ${onlyUnbilled ? 'Pay by' : 'Due'} ${dueStatus.dueDateFormatted}` : ''}
-                            {!onlyUnbilled && unbilled > 0 ? ` • +${sym}${unbilled.toLocaleString('en-IN')} upcoming` : ''}
-                          </AppText>
+                          <View style={styles.creditDueDetails}>
+                            <AppText style={onlyUnbilled ? styles.unbilledText : styles.dueText} numberOfLines={1}>
+                              {onlyUnbilled ? 'Unbilled amount' : 'Due amount'}: {sym}{(onlyUnbilled ? account.dueAmount || 0 : billedDue).toLocaleString('en-IN')}
+                            </AppText>
+                            {!onlyUnbilled && dueStatus?.dueDateFormatted && (
+                              <AppText style={styles.dueDateText} numberOfLines={1}>
+                                Due {dueStatus.dueDateFormatted}
+                              </AppText>
+                            )}
+                            {unbilled > 0 && (
+                              <AppText style={styles.upcomingText} numberOfLines={1}>
+                                {onlyUnbilled ? 'Not yet billed' : `+${sym}${unbilled.toLocaleString('en-IN')} upcoming`}
+                              </AppText>
+                            )}
+                          </View>
                         ) : (
                           <AppText style={styles.balanceText}>
                             {sym}{account.balance.toLocaleString('en-IN')}
@@ -788,7 +796,7 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
                         )}
                       </View>
 
-                      {/* Right: Pay Bill (only if truly billed, not unbilled spend) + Badge + Chevron */}
+                      {/* Right: Pay Bill, transaction count, and disclosure */}
                       <View style={styles.rightGroup}>
                         {isDue && !onlyUnbilled && onPayBill && (
                           <TouchableOpacity
@@ -806,9 +814,7 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
                           </TouchableOpacity>
                         )}
                         <View style={styles.txBadge}>
-                          <AppText style={styles.txBadgeText}>
-                            {txCount} txns
-                          </AppText>
+                          <AppText style={styles.txBadgeText}>{txCount} txns</AppText>
                         </View>
                         <ChevronRight size={18} color="#555866" />
                       </View>
@@ -1272,6 +1278,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     flexShrink: 1,
   },
+  creditDueDetails: {
+    gap: 1,
+  },
   dueBadge: {
     paddingHorizontal: 6,
     paddingVertical: 2,
@@ -1319,6 +1328,18 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     fontWeight: '600',
   },
+  dueDateText: {
+    color: '#A0A5B5',
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '500',
+  },
+  upcomingText: {
+    color: '#7EB6FF',
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '500',
+  },
   unbilledText: {
     color: '#8E95A5',
     fontSize: 12,
@@ -1327,6 +1348,7 @@ const styles = StyleSheet.create({
   },
   rightGroup: {
     flexDirection: 'row',
+    justifyContent: 'center',
     alignItems: 'center',
     gap: 8,
     flexShrink: 0,
@@ -1714,6 +1736,39 @@ const styles = StyleSheet.create({
   accountSelectSection: {
     gap: 8,
   },
+  accountSelectTrigger: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    backgroundColor: '#171920',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  accountSelectTriggerCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  accountSelectTriggerName: {
+    color: '#EDEDED',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  accountSelectTriggerBalance: {
+    color: '#8E95A5',
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  noLiquidAccountText: {
+    color: '#8E95A5',
+    fontSize: 12,
+    lineHeight: 17,
+  },
   allocatedMonthCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1742,28 +1797,6 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     fontWeight: '500',
   },
-  accountPill: {
-    backgroundColor: '#171920',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.07)',
-  },
-  accountPillActive: {
-    backgroundColor: 'rgba(248, 177, 149, 0.14)',
-    borderColor: expenseColors.accentPeach,
-  },
-  accountPillText: {
-    color: '#8E919D',
-    fontSize: 12,
-    fontWeight: '500',
-    fontVariant: ['tabular-nums'],
-  },
-  accountPillTextActive: {
-    color: expenseColors.accentPeach,
-    fontWeight: '600',
-  },
   confirmActionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1771,6 +1804,9 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 14,
     borderRadius: 14,
+  },
+  confirmActionBtnDisabled: {
+    opacity: 0.45,
   },
   confirmActionBtnText: {
     color: '#101114',

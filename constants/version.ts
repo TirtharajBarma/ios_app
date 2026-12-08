@@ -3,7 +3,7 @@
  * Auto-synced with EAS Updates & Local Builds
  */
 export const CURRENT_RELEASE_VERSION = "v1.3.27";
-export const RELEASE_DESCRIPTION = "Polish Home Balance/Budget/Goals UI, inline Goals header pill,  \n    and native Goal drill-in views";
+export const RELEASE_DESCRIPTION = "Fix Transfer account dropdown layout blowout and improve modal stability";
 export const APP_BINARY_VERSION = "v1.0.0 (Build 1)";
 export const ADMIN_NAME = "Tirtharaj";
 export const AUTHOR_CREDIT = "Built with ❤️ by Tirtharaj";

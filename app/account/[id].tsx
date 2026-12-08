@@ -93,6 +93,8 @@ export default function AccountDetailScreen() {
   const accNameLower = (account?.name || '').trim().toLowerCase();
   const isCredit = account?.type === 'credit';
   const hasDue = isCredit && (account?.dueAmount || 0) > 0;
+  const unbilledDue = account?.unbilledDue || 0;
+  const billedDue = Math.max(0, (account?.dueAmount || 0) - unbilledDue);
 
   // Real-time credit card due status
   const dueStatus = useMemo(() => {
@@ -274,7 +276,7 @@ export default function AccountDetailScreen() {
   if (!account) {
     return (
       <View style={[styles.container, { justifyContent: 'center', alignItems: 'center', padding: 24 }]}>
-        <StatusBar barStyle="light-content" backgroundColor="#101114" />
+        <StatusBar barStyle="light-content" />
         <AppText style={{ fontSize: 18, fontWeight: '700', color: '#FFFFFF', marginBottom: 8 }}>
           Account Not Found
         </AppText>
@@ -294,7 +296,7 @@ export default function AccountDetailScreen() {
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor="#101114" />
+      <StatusBar barStyle="light-content" />
 
       {/* Navigation Header */}
       <View style={[styles.header, { paddingTop: Math.max(insets.top, 16) }]}>
@@ -349,14 +351,21 @@ export default function AccountDetailScreen() {
                   <AppText style={styles.heroAccountName} numberOfLines={1}>{account?.name || 'Account'}</AppText>
                   <AppText style={styles.heroAccountType}>{getAccountTypeLabel(account?.type)}</AppText>
                 </View>
+              </View>
+
+              {/* Large Main Balance Display */}
+              <View style={styles.heroBalanceBlock}>
                 {dueStatus?.hasDueInfo && (
                   <View
                     style={[
                       styles.dueBadge,
+                      { alignSelf: 'flex-end' },
                       dueStatus.status === 'paid'
                         ? styles.dueBadgePaid
                         : dueStatus.isUrgent
                         ? styles.dueBadgeUrgent
+                        : dueStatus.isUnbilled
+                        ? styles.dueBadgeUnbilled
                         : styles.dueBadgeUpcoming,
                     ]}
                   >
@@ -367,6 +376,8 @@ export default function AccountDetailScreen() {
                           ? styles.dueBadgePaidText
                           : dueStatus.isUrgent
                           ? styles.dueBadgeUrgentText
+                          : dueStatus.isUnbilled
+                          ? styles.dueBadgeUnbilledText
                           : styles.dueBadgeUpcomingText,
                       ]}
                     >
@@ -374,12 +385,12 @@ export default function AccountDetailScreen() {
                     </AppText>
                   </View>
                 )}
-              </View>
-
-              {/* Large Main Balance Display */}
-              <View style={styles.heroBalanceBlock}>
                 <AppText style={styles.heroBalanceLabel}>
-                  {isCredit ? 'OUTSTANDING DUE' : 'CURRENT BALANCE'}
+                  {isCredit
+                    ? billedDue > 0
+                      ? 'BILLED DUE'
+                      : 'UNBILLED CHARGES'
+                    : 'CURRENT BALANCE'}
                 </AppText>
                 <AppText
                   style={[
@@ -390,16 +401,18 @@ export default function AccountDetailScreen() {
                   adjustsFontSizeToFit={true}
                   minimumFontScale={0.75}
                 >
-                  {formatAmount(isCredit ? account?.dueAmount || 0 : account?.balance || 0)}
+                  {formatAmount(isCredit ? (billedDue > 0 ? billedDue : unbilledDue) : account?.balance || 0)}
                 </AppText>
-                {isCredit && (account?.unbilledDue || 0) > 0 && (
+                {isCredit && billedDue > 0 && dueStatus?.dueDateFormatted && (
                   <AppText style={styles.heroBillingCycleText}>
-                    {`Billed ${formatAmount((account?.dueAmount || 0) - (account?.unbilledDue || 0))} • Upcoming ${formatAmount(account?.unbilledDue || 0)}`}
+                    Due {dueStatus.dueDateFormatted}
                   </AppText>
                 )}
-                {dueStatus?.billingCycleLabel && (
+                {isCredit && unbilledDue > 0 && (
                   <AppText style={styles.heroBillingCycleText}>
-                    {dueStatus.billingCycleLabel}
+                    {billedDue > 0
+                      ? `+${formatAmount(unbilledDue)} upcoming`
+                      : 'Not yet billed'}
                   </AppText>
                 )}
               </View>
@@ -712,6 +725,9 @@ const styles = StyleSheet.create({
   dueBadgePaid: {
     backgroundColor: 'rgba(112, 214, 188, 0.12)',
   },
+  dueBadgeUnbilled: {
+    backgroundColor: 'rgba(126, 182, 255, 0.14)',
+  },
   dueBadgeText: {
     fontSize: 11,
     fontWeight: '800',
@@ -724,6 +740,9 @@ const styles = StyleSheet.create({
   },
   dueBadgePaidText: {
     color: expenseColors.accentGreen,
+  },
+  dueBadgeUnbilledText: {
+    color: '#7EB6FF',
   },
   heroBalanceBlock: {
     gap: 4,

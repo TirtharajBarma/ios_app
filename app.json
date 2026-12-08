@@ -87,12 +87,11 @@
       "supabaseUrl": "https://nvsjrfzzessvynnuurcg.supabase.co",
       "supabaseAnonKey": "sb_publishable_hmdnizlu8wzE6EwOj2IJvw_0mc9qG7J",
       "updateVersion": "v1.3.27",
-      "updateDescription": "Polish Home Balance/Budget/Goals UI, inline Goals header pill,  \n    and native Goal drill-in views",
+      "updateDescription": "Fix Transfer account dropdown layout blowout and improve modal stability",
       "updateNotes": [
-        "Polish Home Balance/Budget/Goals UI, inline Goals header pill,",
-        "and native Goal drill-in views"
+        "Fix Transfer account dropdown layout blowout and improve modal stability"
       ],
-      "easUpdateMessage": "v1.3.27: Polish Home Balance/Budget/Goals UI, inline Goals header pill,  \n    and native Goal drill-in views"
+      "easUpdateMessage": "v1.3.27: Fix Transfer account dropdown layout blowout and improve modal stability"
     },
     "owner": "tirtharaj_barma",
     "runtimeVersion": "1",

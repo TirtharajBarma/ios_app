@@ -303,13 +303,28 @@ export const EditAccountModal: React.FC<EditAccountModalProps> = ({
               onClose();
             }}
             style={styles.closeBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Close account editor"
           >
             <X size={22} color="#A0A5B5" />
           </TouchableOpacity>
           <AppText style={styles.headerTitle}>
             {isEditMode ? 'EDIT ACCOUNT' : 'ADD ACCOUNT'}
           </AppText>
-          <View style={{ width: 36 }} />
+          <TouchableOpacity
+            style={styles.headerSaveBtn}
+            onPress={() => {
+              Keyboard.dismiss();
+              handleSave();
+            }}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel={isEditMode ? 'Save changes' : 'Create account'}
+          >
+            <AppText style={styles.headerSaveBtnText}>
+              {isEditMode ? 'Save' : 'Create'}
+            </AppText>
+          </TouchableOpacity>
         </View>
 
         <ScrollView
@@ -769,19 +784,6 @@ export const EditAccountModal: React.FC<EditAccountModalProps> = ({
             </View>
           )}
 
-          {/* SAVE BUTTON */}
-          <TouchableOpacity
-            style={styles.saveBtn}
-            onPress={() => {
-              Keyboard.dismiss();
-              handleSave();
-            }}
-            activeOpacity={0.85}
-          >
-            <AppText style={styles.saveBtnText}>
-              {isEditMode ? 'Save Changes' : 'Create Account'}
-            </AppText>
-          </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>
     </Modal>
@@ -804,8 +806,8 @@ const styles = StyleSheet.create({
     borderBottomColor: 'rgba(255, 255, 255, 0.05)',
   },
   closeBtn: {
-    width: 36,
-    height: 36,
+    width: 72,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -814,6 +816,20 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '800',
     letterSpacing: 0.8,
+  },
+  headerSaveBtn: {
+    minWidth: 72,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    backgroundColor: expenseColors.accentPeach,
+  },
+  headerSaveBtnText: {
+    color: '#0F1015',
+    fontSize: 13,
+    fontWeight: '800',
   },
   scroll: {
     flex: 1,
@@ -1013,10 +1029,12 @@ const styles = StyleSheet.create({
     fontStyle: 'italic',
   },
   actionButtonsStack: {
+    flexDirection: 'row',
     gap: 10,
     marginTop: 8,
   },
   archiveBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1031,6 +1049,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   deleteBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1045,20 +1064,6 @@ const styles = StyleSheet.create({
     color: '#FF6B6B',
     fontSize: 13,
     fontWeight: '700',
-  },
-  saveBtn: {
-    backgroundColor: expenseColors.accentPeach,
-    height: 52,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 12,
-  },
-  saveBtnText: {
-    color: '#0F1015',
-    fontSize: 15,
-    fontWeight: '800',
-    letterSpacing: 0.5,
   },
   creditCardSettingsBox: {
     backgroundColor: '#1A1D23',

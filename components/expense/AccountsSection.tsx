@@ -86,20 +86,13 @@ function SpringAccountCard({
             borderRadius={12}
           />
           <View style={styles.textContainer}>
-            <View style={styles.nameRow}>
-              <AppText style={[styles.accountName, { flexShrink: 1 }]} numberOfLines={1}>
-                {acc.name.toUpperCase()}
-              </AppText>
-              {dueStatus?.isUrgent && (
-                <View style={[styles.dueBadge, styles.dueBadgeUrgent, { flexShrink: 0 }]}>
-                  <AppText style={[styles.dueBadgeText, styles.dueBadgeUrgentText]}>
-                    {dueStatus.badgeLabel}
-                  </AppText>
-                </View>
-              )}
-              {isNegativeNonCredit && (
-                <View style={[styles.dueBadge, styles.dueBadgeReconcile, { flexShrink: 0 }]}>
-                  <AppText style={[styles.dueBadgeText, styles.dueBadgeReconcileText]}>
+          <View style={styles.nameRow}>
+            <AppText style={[styles.accountName, { flexShrink: 1 }]} numberOfLines={1}>
+              {acc.name.toUpperCase()}
+            </AppText>
+            {isNegativeNonCredit && (
+              <View style={[styles.dueBadge, styles.dueBadgeReconcile, { flexShrink: 0 }]}>
+                <AppText style={[styles.dueBadgeText, styles.dueBadgeReconcileText]}>
                     Reconcile
                   </AppText>
                 </View>
@@ -123,16 +116,17 @@ function SpringAccountCard({
                     adjustsFontSizeToFit={true}
                     minimumFontScale={0.8}
                   >
-                    {onlyUnbilled ? 'Spend: ' : 'Due: '}
+                    {onlyUnbilled ? 'Unbilled: ' : 'Due: '}
                     {formatAmount(onlyUnbilled ? acc.dueAmount || 0 : billedDue)}
                   </AppText>
-                  {(dueStatus?.dueDateFormatted || (!onlyUnbilled && unbilled > 0)) && (
+                  {dueStatus?.dueDateFormatted && !onlyUnbilled && (
                     <AppText style={styles.subtextDue} numberOfLines={1}>
-                      {onlyUnbilled
-                        ? `Pay by ${dueStatus?.dueDateFormatted || ''}`
-                        : unbilled > 0
-                        ? `${dueStatus?.dueDateFormatted ? `${dueStatus.dueDateFormatted} • ` : ''}+${formatAmount(unbilled)} upcoming`
-                        : `${dueStatus?.dueDateFormatted || ''}${dueStatus?.badgeLabel ? ` • in ${dueStatus.daysDiff}d` : ''}`}
+                      Due {dueStatus.dueDateFormatted}
+                    </AppText>
+                  )}
+                  {unbilled > 0 && (
+                    <AppText style={styles.subtextUpcoming} numberOfLines={1}>
+                      {onlyUnbilled ? 'Not yet billed' : `+${formatAmount(unbilled)} upcoming`}
                     </AppText>
                   )}
                 </View>
@@ -395,8 +389,15 @@ const styles = StyleSheet.create({
   },
   subtextDue: {
     color: expenseColors.textMuted,
-    fontSize: 10,
-    lineHeight: 13,
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '500',
+    marginTop: 1,
+  },
+  subtextUpcoming: {
+    color: '#7EB6FF',
+    fontSize: 11,
+    lineHeight: 14,
     fontWeight: '500',
     marginTop: 1,
   },

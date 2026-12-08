@@ -152,13 +152,13 @@ export const MonthSummary: React.FC<MonthSummaryProps> = ({ onCategorySelect }) 
   };
 
   // Synchronized historical balances: memoized so category selection/switches do not loop
-  const { bankCash, cardDues, futureAllocatedHold } = useMemo(
+  const { bankCash, cardDues } = useMemo(
     () => getHistoricalAccountBreakdown(selectedMonth),
     [getHistoricalAccountBreakdown, selectedMonth, accounts, transactions]
   );
   const monthNetBalance = useMemo(
-    () => Number((bankCash - cardDues - futureAllocatedHold).toFixed(2)),
-    [bankCash, cardDues, futureAllocatedHold]
+    () => Number((bankCash - cardDues).toFixed(2)),
+    [bankCash, cardDues]
   );
   const totalSpent = useMemo(
     () => getTotalSpent(selectedMonth),
