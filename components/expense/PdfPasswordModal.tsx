@@ -2,11 +2,8 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   View,
   StyleSheet,
-  Modal,
   TextInput,
   TouchableOpacity,
-  KeyboardAvoidingView,
-  Platform,
   Animated,
   ScrollView,
   Keyboard,
@@ -27,7 +24,7 @@ import {
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 
-import { AppText } from '@/components/ui';
+import { AppText, SwipeDownSheet } from '@/components/ui';
 import { expenseColors } from '@/constants/expenseColors';
 
 interface PdfPasswordModalProps {
@@ -126,36 +123,24 @@ export const PdfPasswordModal: React.FC<PdfPasswordModalProps> = ({
   };
 
   return (
-    <Modal
+    <SwipeDownSheet
       visible={visible}
-      transparent
-      statusBarTranslucent={true}
-      animationType="fade"
-      onRequestClose={onClose}
+      onClose={onClose}
+      fitToContents
+      containerStyle={{
+        backgroundColor: '#161822',
+        paddingTop: 28,
+        paddingBottom: Math.max(insets.bottom, 20),
+        paddingHorizontal: 22,
+      }}
     >
-      <KeyboardAvoidingView
-        style={styles.modalOverlay}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      <Animated.View
+        style={{
+          transform: [{ translateX: shakeAnim }],
+          width: '100%',
+        }}
       >
-        <TouchableOpacity
-          style={styles.backdropTouch}
-          activeOpacity={1}
-          onPress={() => {
-            Keyboard.dismiss();
-            onClose();
-          }}
-        />
-
-        <Animated.View
-          style={[
-            styles.modalContent,
-            {
-              transform: [{ translateX: shakeAnim }],
-              paddingBottom: Math.max(insets.bottom, 20),
-            },
-          ]}
-        >
-          {/* Header */}
+        {/* Header */}
           <View style={styles.headerRow}>
             <View style={styles.iconCircle}>
               <KeyRound size={20} color="#FF9D66" strokeWidth={2.4} />
@@ -315,9 +300,8 @@ export const PdfPasswordModal: React.FC<PdfPasswordModalProps> = ({
               )}
             </TouchableOpacity>
           </View>
-        </Animated.View>
-      </KeyboardAvoidingView>
-    </Modal>
+      </Animated.View>
+    </SwipeDownSheet>
   );
 };
 

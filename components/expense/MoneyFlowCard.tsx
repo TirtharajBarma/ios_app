@@ -6,7 +6,8 @@ import * as Haptics from 'expo-haptics';
 import { AppText } from '@/components/ui';
 import { useExpenseStore, isInMonth, monthKeyToYearMonth } from '@/store/useExpenseStore';
 import { useSubscriptionStore } from '@/store/useSubscriptionStore';
-import { getUpcomingFixedSubscriptions, getUpcomingFixedCommitments, isFixedCommitmentCategory } from '@/utils/coachInsight';
+import { isFixedCommitmentCategory } from '@/utils/coachInsight';
+import { buildExpenseIntelligence } from '@/utils/expenseIntelligence';
 import { useShallow } from 'zustand/react/shallow';
 import { expenseColors } from '@/constants/expenseColors';
 import { parseTxDate } from '@/utils/localDate';
@@ -177,23 +178,24 @@ export const MoneyFlowCard: React.FC = () => {
   const isCurMonth = year === now.getFullYear() && month === now.getMonth();
   const currentDay = isCurMonth ? now.getDate() : daysInSelectedMonth;
   const daysRemaining = isCurMonth ? Math.max(1, daysInSelectedMonth - currentDay + 1) : 0;
-  const selectedMonthIso = `${year}-${String(month + 1).padStart(2, '0')}`;
-  const upcomingFixed = isCurMonth
-    ? getUpcomingFixedCommitments({
-        subscriptions,
-        categories,
-        categoryBudgets,
+  const intel = useMemo(
+    () =>
+      buildExpenseIntelligence({
         transactions,
+        categories,
         accounts,
-        now,
-        selectedMonth: selectedMonthIso,
+        savingsVaults,
+        subscriptions,
+        monthlyBudget,
+        categoryBudgets,
+        selectedMonth,
         currencyCode: currencyCode || 'INR',
-      }).total
-    : 0;
-  const budgetRunway = Math.max(0, effectiveBudget - totalSpent);
-  const netBudgetRunway = Math.max(0, budgetRunway - upcomingFixed);
+        format: (v) => formatCompactCurrency(v, sym),
+      }),
+    [transactions, categories, accounts, savingsVaults, subscriptions, monthlyBudget, categoryBudgets, selectedMonth, currencyCode, sym]
+  );
   const safeDailyPace = effectiveBudget > 0 && daysRemaining > 0
-    ? Math.max(0, Math.round(netBudgetRunway / daysRemaining))
+    ? Math.max(0, Math.round(intel.safeToSpend.today))
     : 0;
 
   // Streak Calculation

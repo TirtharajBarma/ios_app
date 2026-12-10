@@ -2,8 +2,8 @@
  * Application Version and Release Configuration
  * Auto-synced with EAS Updates & Local Builds
  */
-export const CURRENT_RELEASE_VERSION = "v1.3.27";
-export const RELEASE_DESCRIPTION = "Fix Transfer account dropdown layout blowout and improve modal stability";
+export const CURRENT_RELEASE_VERSION = "v1.3.29";
+export const RELEASE_DESCRIPTION = "Unified on-device daily limit, top-right fixed segmented pills, and Month Trajectory chart with Budget, Salary & Total money lines";
 export const APP_BINARY_VERSION = "v1.0.0 (Build 1)";
 export const ADMIN_NAME = "Tirtharaj";
 export const AUTHOR_CREDIT = "Built with ❤️ by Tirtharaj";
@@ -18,6 +18,26 @@ export interface ReleaseHistoryItem {
 }
 
 export const INITIAL_RELEASE_HISTORY: ReleaseHistoryItem[] = [
+  {
+    version: "v1.3.29",
+    date: "Dec 10, 2026",
+    title: "Unified on-device daily limit, top-right fixed segmented pills, and Month Trajectory chart with Budget, Salary & Total money lines",
+    notes: [
+      "Unified on-device daily limit, top-right fixed segmented pills, and Month Trajectory chart with Budget, Salary & Total money lines"
+    ],
+    type: "ota",
+    isNativeBuild: false,
+  },
+  {
+    version: "v1.3.28",
+    date: "Dec 10, 2026",
+    title: "Apple Native Liquid Glass Outlook, native swipe-down sheets, segmented filters, glass buttons, and Account/Goal keyboard & dark tint fixes",
+    notes: [
+          "Apple Native Liquid Glass Outlook, native swipe-down sheets, segmented filters, glass buttons, and Account/Goal keyboard & dark tint fixes"
+    ],
+    type: "ota",
+    isNativeBuild: false,
+  },
   {
     version: "v1.3.27",
     date: "Nov 27, 2026",
@@ -419,8 +439,7 @@ export const INITIAL_RELEASE_HISTORY: ReleaseHistoryItem[] = [
     date: "Oct 6, 2026",
     title: "Security Hardening & Apple-Style Update UI",
     notes: [
-      "Row-Level Security activated on all shared group tables",
-      "Diagnostic telemetry fully anonymized with opt-in privacy controls",
+      "Local-first privacy hardening and clean update UI",
       "Biometric app lock fails closed and evaluates early on startup",
       "Apple HIG software update interface with clean version history",
     ],

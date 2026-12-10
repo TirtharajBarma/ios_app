@@ -8,8 +8,6 @@ import {
   useWindowDimensions,
   Animated,
   Easing,
-  PanResponder,
-  LayoutAnimation,
   UIManager,
   NativeSyntheticEvent,
   NativeScrollEvent,
@@ -24,12 +22,9 @@ import {
   Flame,
   Trophy,
   Plus,
-  Zap,
   ChevronRight,
   ChevronLeft,
   Calendar,
-  Sparkles,
-  RotateCcw,
 } from 'lucide-react-native';
 import { AppText, LiquidGlassSegmentedControl } from '@/components/ui';
 import { useExpenseStore, getUserCategories, isSystemCategory, monthKeyOf } from '@/store/useExpenseStore';
@@ -39,10 +34,8 @@ import { useSubscriptionStore } from '@/store/useSubscriptionStore';
 import { expenseColors } from '@/constants/expenseColors';
 import { parseTxDate, renewalDaysInMonth } from '@/utils/localDate';
 import { toDate } from '@/utils/date';
-import { convertCurrency } from '@/utils/currency';
 import { ExpenseTransaction } from '@/types/expense';
 import { getSubscriptionActivePrice } from '@/utils/date';
-import { isFixedCommitmentCategory } from '@/utils/coachInsight';
 
 import { useRouter, useFocusEffect, useScrollToTop } from 'expo-router';
 import { handleTabFocus } from '@/services/navigation/tabTracker';
@@ -501,7 +494,6 @@ export const ExpenseVisualizer: React.FC = () => {
     transactions,
     storeCategories,
     currencySymbol,
-    currencyCode,
   } = useExpenseStore(
     useShallow((s) => ({
       selectedMonth: s.selectedMonth,
@@ -509,7 +501,6 @@ export const ExpenseVisualizer: React.FC = () => {
       transactions: s.transactions,
       storeCategories: s.categories,
       currencySymbol: s.currencySymbol,
-      currencyCode: s.currencyCode,
     }))
   );
   const sym = currencySymbol || '₹';
@@ -699,7 +690,6 @@ export const ExpenseVisualizer: React.FC = () => {
   // Staggered page entrance animations
   const animHeader = useRef(new Animated.Value(1)).current;
   const animTrend = useRef(new Animated.Value(1)).current;
-  const animContrast = useRef(new Animated.Value(1)).current;
   const animFlow = useRef(new Animated.Value(1)).current;
   const animCalendar = useRef(new Animated.Value(1)).current;
   const animRhythm = useRef(new Animated.Value(1)).current;
@@ -809,149 +799,6 @@ export const ExpenseVisualizer: React.FC = () => {
 
     return map;
   }, [subscriptions, daysInMonth, curMonth, curYear]);
-
-  const remainingCommittedSubs = useMemo(() => {
-    const now = new Date();
-    const startDay = isCurrentMonthView ? now.getDate() : 1;
-    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-
-    let total = 0;
-    let count = 0;
-    Object.entries(upcomingSubscriptionsByDay).forEach(([dayStr, subs]) => {
-      const day = Number(dayStr);
-      if (!isCurrentMonthView || day >= startDay) {
-        subs.forEach((s) => {
-          if (s.isTrial) return; // a trial is not a charge
-          // today's renewal already posted to the ledger is spent, not remaining
-          if (isCurrentMonthView && day === startDay && transactions.some((t) => t.subscriptionId === s.id && t.date === todayStr)) return;
-          total += s.currency && s.currency.toUpperCase() !== currencyCode.toUpperCase()
-            ? convertCurrency(s.amount, s.currency, currencyCode)
-            : s.amount;
-          count += 1;
-        });
-      }
-    });
-    return { total, count };
-  }, [upcomingSubscriptionsByDay, isCurrentMonthView, transactions, currencyCode]);
-
-  // Weekend vs Weekday Contrast Algorithm
-  const weekendVsWeekday = useMemo(() => {
-    const exp = timeHorizon === 'ALL'
-      ? transactions.filter(t => t.type === 'expense' && t.categoryId !== 'cat_debt_repayment')
-      : horizonExpenses;
-
-    let weekdaySum = 0;
-    let weekendSum = 0;
-    let weekdayTxCount = 0;
-    let weekendTxCount = 0;
-    const weekdayCatMap: Record<string, number> = {};
-    const weekendCatMap: Record<string, number> = {};
-
-    exp.forEach(tx => {
-      const tDate = parseTxDate(tx.date);
-      const day = tDate.getDay();
-      const share = tx.split ? tx.split.yourShare : tx.amount;
-      const catId = toCatKey(tx.categoryId);
-      if (day === 0 || day === 6) {
-        weekendSum += share;
-        weekendTxCount += 1;
-        weekendCatMap[catId] = (weekendCatMap[catId] || 0) + share;
-      } else {
-        weekdaySum += share;
-        weekdayTxCount += 1;
-        weekdayCatMap[catId] = (weekdayCatMap[catId] || 0) + share;
-      }
-    });
-
-    const { start: wStart, end: wEnd } = horizonWindow(timeHorizon, curYear, curMonth, daysInMonth, transactions);
-    let weekdayDays = 0;
-    let weekendDays = 0;
-
-    if (timeHorizon === 'ALL') {
-      const expenseTimes = exp.map(t => parseTxDate(t.date).getTime());
-      const minTime = expenseTimes.length > 0 ? Math.min(...expenseTimes) : new Date().getTime();
-      const maxTime = expenseTimes.length > 0 ? Math.max(...expenseTimes, new Date().getTime()) : new Date().getTime();
-      const cursor = new Date(minTime);
-      cursor.setHours(0, 0, 0, 0);
-      const lastDate = new Date(maxTime);
-      lastDate.setHours(0, 0, 0, 0);
-      let guard = 0;
-      while (cursor.getTime() <= lastDate.getTime() && guard < 3650) {
-        guard++;
-        const dow = cursor.getDay();
-        if (dow === 0 || dow === 6) weekendDays += 1;
-        else weekdayDays += 1;
-        cursor.setDate(cursor.getDate() + 1);
-      }
-    } else {
-      const cursor = new Date(wStart.getFullYear(), wStart.getMonth(), wStart.getDate());
-      const lastDate = new Date(wEnd.getFullYear(), wEnd.getMonth(), wEnd.getDate());
-      let guard = 0;
-      while (cursor.getTime() <= lastDate.getTime() && guard < 3650) {
-        guard++;
-        const dow = cursor.getDay();
-        if (dow === 0 || dow === 6) weekendDays += 1;
-        else weekdayDays += 1;
-        cursor.setDate(cursor.getDate() + 1);
-      }
-    }
-
-    const total = weekdaySum + weekendSum;
-    const weekendPct = total > 0 ? Math.round((weekendSum / total) * 100) : 0;
-    const weekdayPct = total > 0 ? 100 - weekendPct : 0;
-
-    const avgWeekend = weekendDays > 0 ? weekendSum / weekendDays : 0;
-    const avgWeekday = weekdayDays > 0 ? weekdaySum / weekdayDays : 0;
-
-    const hasBaseline = weekdaySum > 0 && weekendSum > 0;
-    const totalTxCount = weekdayTxCount + weekendTxCount;
-    const excessBurnDaily = avgWeekend - avgWeekday;
-    const rawWeekendTax = excessBurnDaily * weekendDays;
-
-    const isSurge =
-      totalTxCount >= 2 &&
-      ((weekdaySum === 0 && weekendSum >= 400) ||
-        (hasBaseline && avgWeekday > 0 && avgWeekend > avgWeekday * 1.25 && rawWeekendTax >= 150));
-    const rawRatio = avgWeekday > 0 ? avgWeekend / avgWeekday : weekendSum > 0 ? 9.9 : 1.0;
-    const clampedRatio = Math.min(Math.max(1.0, rawRatio), 9.9);
-    const ratio = clampedRatio >= 9.9 ? '9.9+' : clampedRatio.toFixed(1);
-    const weekendTax = isSurge ? Math.round(rawWeekendTax > 0 ? rawWeekendTax : weekendSum) : 0;
-
-    let topLeakCatId = '';
-    let maxLeakAmount = 0;
-
-    if (isSurge) {
-      const allCatIds = Array.from(new Set([...Object.keys(weekdayCatMap), ...Object.keys(weekendCatMap)]));
-      allCatIds.forEach(catId => {
-        const wEndAmt = weekendCatMap[catId] || 0;
-        const wDayAmt = weekdayCatMap[catId] || 0;
-        const avgWDay = weekdayDays > 0 ? wDayAmt / weekdayDays : 0;
-        const avgWEnd = weekendDays > 0 ? wEndAmt / weekendDays : 0;
-        const catExcess = Math.max(0, (avgWEnd - avgWDay) * weekendDays);
-        if (catExcess > maxLeakAmount) {
-          maxLeakAmount = catExcess;
-          topLeakCatId = catId;
-        }
-      });
-    }
-
-    const topLeakCategory = topLeakCatId ? storeCategories.find(c => c.id === topLeakCatId) : null;
-    const isFixedDriver = Boolean(topLeakCategory && isFixedCommitmentCategory(topLeakCategory));
-
-    return {
-      weekdaySum,
-      weekendSum,
-      weekendPct,
-      weekdayPct,
-      avgWeekend,
-      avgWeekday,
-      ratio,
-      topLeakCategory,
-      weekendTax,
-      isSurge,
-      isFixedDriver,
-    };
-  }, [transactions, horizonExpenses, timeHorizon, curYear, curMonth, daysInMonth, storeCategories, toCatKey]);
 
   // Multi-Month Trend calculation for 6M, 1Y, ALL
   const multiMonthTrend = useMemo(() => {
@@ -2281,120 +2128,6 @@ export const ExpenseVisualizer: React.FC = () => {
           </View>
         </Animated.View>
 
-        {/* ═══ CARD 4: WEEKEND VS WEEKDAY CONTRAST CARD ═══ */}
-        <Animated.View
-          style={[
-            st.card,
-            cardWidthStyle,
-            {
-              opacity: animContrast,
-              transform: [
-                {
-                  translateY: animContrast.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [18, 0],
-                  }),
-                },
-              ],
-            },
-          ]}
-        >
-          <View style={st.rowBetween}>
-            <View style={{ flex: 1 }}>
-              <AppText style={st.cardLabel}>WEEKEND VS WEEKDAY</AppText>
-              <AppText style={st.cardSub}>
-                {weekendVsWeekday.weekdaySum + weekendVsWeekday.weekendSum === 0
-                  ? 'No expenses logged in this period'
-                  : weekendVsWeekday.weekdaySum === 0 && weekendVsWeekday.weekendSum > 0
-                  ? (weekendVsWeekday.isFixedDriver && weekendVsWeekday.topLeakCategory
-                    ? `⚡ Weekend Spike: Driven by ${weekendVsWeekday.topLeakCategory.name}`
-                    : '⚡ 100% Weekend concentration · High leisure burn')
-                  : weekendVsWeekday.weekendSum === 0 && weekendVsWeekday.weekdaySum > 0
-                  ? 'Weekday spending · Awaiting weekend baseline'
-                  : weekendVsWeekday.isSurge
-                  ? (weekendVsWeekday.isFixedDriver && weekendVsWeekday.topLeakCategory
-                    ? `⚡ Weekend Spike: Driven by ${weekendVsWeekday.topLeakCategory.name}`
-                    : `⚡ Weekend Surge: ${weekendVsWeekday.ratio}x higher daily burn`)
-                  : weekendVsWeekday.avgWeekday > (weekendVsWeekday.avgWeekend * 1.25)
-                  ? '🛡️ Steady weekday pace · Low weekend burn'
-                  : '⚖️ Balanced weekday vs weekend rhythm'}
-              </AppText>
-            </View>
-          </View>
-
-          <View style={st.contrastTrack}>
-            <Animated.View
-              style={[
-                st.contrastBarWeekday,
-                {
-                  width: barGrowAnim.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: ['0%', `${weekendVsWeekday.weekdayPct}%`],
-                  }) as any,
-                },
-              ]}
-            />
-            <Animated.View
-              style={[
-                st.contrastBarWeekend,
-                {
-                  width: barGrowAnim.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: ['0%', `${weekendVsWeekday.weekendPct}%`],
-                  }) as any,
-                },
-              ]}
-            />
-          </View>
-
-          <View style={st.contrastStatsRow}>
-            <View style={st.contrastStatCol}>
-              <View style={st.statDotRow}>
-                <View style={[st.miniDot, { backgroundColor: '#C4A7E7' }]} />
-                <AppText style={st.statLabel}>Weekdays (Mon-Fri)</AppText>
-              </View>
-              <AppText style={st.statAmount}>{sym}{Math.round(weekendVsWeekday.weekdaySum).toLocaleString('en-IN')}</AppText>
-              <AppText style={st.statSub}>~{sym}{Math.round(weekendVsWeekday.avgWeekday).toLocaleString('en-IN')}/day</AppText>
-            </View>
-
-            <View style={st.contrastDivider} />
-
-            <View style={st.contrastStatCol}>
-              <View style={st.statDotRow}>
-                <View style={[st.miniDot, { backgroundColor: expenseColors.accentPeach }]} />
-                <AppText style={st.statLabel}>Weekends (Sat-Sun)</AppText>
-              </View>
-              <AppText style={st.statAmount}>{sym}{Math.round(weekendVsWeekday.weekendSum).toLocaleString('en-IN')}</AppText>
-              <AppText style={st.statSub}>~{sym}{Math.round(weekendVsWeekday.avgWeekend).toLocaleString('en-IN')}/day</AppText>
-            </View>
-          </View>
-
-          {weekendVsWeekday.isSurge && weekendVsWeekday.weekendTax > 0 && (
-            <View style={st.leisureBanner}>
-              <View style={st.leisureIconPill}>
-                <Zap size={14} color="#FF9D66" />
-              </View>
-              <View style={st.leisureContent}>
-                <View style={st.leisureTopRow}>
-                  <AppText style={st.leisureSurgeLabel}>
-                    {weekendVsWeekday.isFixedDriver ? 'WEEKEND SPIKE' : 'WEEKEND SURGE'}
-                  </AppText>
-                  <AppText style={st.leisureSurgeAmount}>
-                    +{sym}{weekendVsWeekday.weekendTax.toLocaleString('en-IN')}
-                  </AppText>
-                </View>
-                <AppText style={st.leisureSubtext} numberOfLines={2}>
-                  {weekendVsWeekday.topLeakCategory
-                    ? (weekendVsWeekday.isFixedDriver
-                      ? `Driven by fixed commitment: ${weekendVsWeekday.topLeakCategory.emoji ? weekendVsWeekday.topLeakCategory.emoji + ' ' : ''}${weekendVsWeekday.topLeakCategory.name}`
-                      : `Driven primarily by ${weekendVsWeekday.topLeakCategory.emoji ? weekendVsWeekday.topLeakCategory.emoji + ' ' : ''}${weekendVsWeekday.topLeakCategory.name}`)
-                    : 'Higher daily spending rhythm on weekends'}
-                </AppText>
-              </View>
-            </View>
-          )}
-        </Animated.View>
-
         {/* ═══ CARD 5: VS LAST MONTH & MoM GHOST BENCHMARK (1M Horizon) ═══ */}
         {timeHorizon === '1M' && (
           <Animated.View
@@ -2420,24 +2153,13 @@ export const ExpenseVisualizer: React.FC = () => {
                 <AppText style={st.cardSub} numberOfLines={1}>{vsPeriodLabel}</AppText>
               </View>
               {isCurrentMonthView && (
-                <View style={st.vsSeg}>
-                  {([['same', 'Same days'], ['full', 'Full month']] as const).map(([mode, label]) => {
-                    const active = (mode === 'full') === momBenchmark.isFullLast;
-                    return (
-                      <TouchableOpacity
-                        key={mode}
-                        activeOpacity={0.7}
-                        style={[st.vsSegItem, active && st.vsSegItemActive]}
-                        onPress={() => {
-                          Haptics.selectionAsync().catch(() => {});
-                          setVsMode(mode);
-                        }}
-                      >
-                        <AppText style={[st.vsSegTxt, active && st.vsSegTxtActive]}>{label}</AppText>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
+                <LiquidGlassSegmentedControl<'same' | 'full'>
+                  values={['same', 'full']}
+                  labels={{ same: 'Same days', full: 'Full month' }}
+                  selectedValue={momBenchmark.isFullLast ? 'full' : 'same'}
+                  onValueChange={setVsMode}
+                  compact={true}
+                />
               )}
             </View>
 
@@ -2783,116 +2505,6 @@ const st = StyleSheet.create({
   trendMonthLabelCurrent: {
     color: '#FFFFFF',
     fontWeight: '800',
-  },
-
-  // ── Weekend vs Weekday Contrast ──
-  contrastTrack: {
-    height: 8,
-    flexDirection: 'row',
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    borderRadius: 4,
-    overflow: 'hidden',
-    gap: 2,
-    marginBottom: 14,
-  },
-  contrastBarWeekday: {
-    height: '100%',
-    backgroundColor: '#C4A7E7',
-    borderRadius: 3,
-  },
-  contrastBarWeekend: {
-    height: '100%',
-    backgroundColor: expenseColors.accentPeach,
-    borderRadius: 3,
-  },
-  contrastStatsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  contrastStatCol: {
-    flex: 1,
-    gap: 3,
-  },
-  contrastDivider: {
-    width: 1,
-    height: 38,
-    borderLeftWidth: 1,
-    borderLeftColor: 'rgba(255, 255, 255, 0.14)',
-    borderStyle: 'dashed',
-    marginHorizontal: 12,
-  },
-  statDotRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  miniDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  statLabel: {
-    color: '#8E919D',
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  statAmount: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '800',
-  },
-  statSub: {
-    color: '#7C8092',
-    fontSize: 11,
-    fontWeight: '500',
-  },
-  leisureBanner: {
-    marginTop: 16,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255, 157, 102, 0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 157, 102, 0.18)',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  leisureIconPill: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255, 157, 102, 0.16)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  leisureContent: {
-    flex: 1,
-    minWidth: 0,
-  },
-  leisureTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 2,
-  },
-  leisureSurgeLabel: {
-    color: '#FF9D66',
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.6,
-  },
-  leisureSurgeAmount: {
-    color: '#FF9D66',
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  leisureSubtext: {
-    color: '#A0A5B5',
-    fontSize: 11,
-    lineHeight: 15,
-    fontWeight: '500',
   },
 
   card: {

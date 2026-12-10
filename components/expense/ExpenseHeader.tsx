@@ -1,6 +1,7 @@
 import React from 'react';
-import { View, StyleSheet, TouchableOpacity, Image } from 'react-native';
+import { View, StyleSheet, TouchableOpacity, Image, Platform } from 'react-native';
 import { SlidersHorizontal, Plus } from 'lucide-react-native';
+import { GlassView, isGlassEffectAPIAvailable } from 'expo-glass-effect';
 import { AppText, ProfileAvatar } from '@/components/ui';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { useExpenseStore, monthKeyToYearMonth } from '@/store/useExpenseStore';
@@ -99,21 +100,50 @@ export const ExpenseHeader: React.FC<ExpenseHeaderProps> = ({
 
       {/* Right side filter & add button */}
       <View style={styles.rightSection}>
-        <TouchableOpacity
-          style={styles.filterButton}
-          onPress={onFilterPress}
-          activeOpacity={0.7}
-        >
-          <SlidersHorizontal size={20} color={expenseColors.textSubtle} strokeWidth={2} />
-        </TouchableOpacity>
+        {Platform.OS === 'ios' && isGlassEffectAPIAvailable() ? (
+          <>
+            <TouchableOpacity onPress={onFilterPress} activeOpacity={0.8}>
+              <GlassView
+                glassEffectStyle="regular"
+                colorScheme="dark"
+                isInteractive={true}
+                style={styles.filterButton}
+              >
+                <SlidersHorizontal size={19} color={expenseColors.textPrimary} strokeWidth={2} />
+              </GlassView>
+            </TouchableOpacity>
 
-        <TouchableOpacity
-          style={styles.addButton}
-          onPress={onAddPress}
-          activeOpacity={0.85}
-        >
-          <Plus size={22} color="#0F1015" strokeWidth={2.6} />
-        </TouchableOpacity>
+            <TouchableOpacity onPress={onAddPress} activeOpacity={0.85}>
+              <GlassView
+                glassEffectStyle="regular"
+                colorScheme="dark"
+                tintColor={expenseColors.accentPeach}
+                isInteractive={true}
+                style={styles.addButtonGlass}
+              >
+                <Plus size={22} color="#0F1015" strokeWidth={2.6} />
+              </GlassView>
+            </TouchableOpacity>
+          </>
+        ) : (
+          <>
+            <TouchableOpacity
+              style={styles.filterButton}
+              onPress={onFilterPress}
+              activeOpacity={0.7}
+            >
+              <SlidersHorizontal size={20} color={expenseColors.textSubtle} strokeWidth={2} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.addButton}
+              onPress={onAddPress}
+              activeOpacity={0.85}
+            >
+              <Plus size={22} color="#0F1015" strokeWidth={2.6} />
+            </TouchableOpacity>
+          </>
+        )}
       </View>
     </View>
   );
@@ -186,6 +216,7 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -194,6 +225,14 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: 22,
     backgroundColor: expenseColors.accentPeach,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addButtonGlass: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },

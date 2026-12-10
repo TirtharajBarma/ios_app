@@ -115,7 +115,7 @@ function ChipRow({
 /**
  * Quick Add Expense screen / modal.
  *
- * Supports standalone opening, deep linking (`subscription://quick-add-expense`),
+ * Supports standalone opening, deep linking (`cashveil://quick-add-expense`),
  * and query parameters (`?amount=100&category=Food`).
  */
 export default function QuickAddExpenseScreen() {

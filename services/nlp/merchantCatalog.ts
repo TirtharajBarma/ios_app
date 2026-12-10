@@ -1,7 +1,7 @@
 /**
  * Merchant Catalog & Narration Normalizer (100% Offline, Microsecond Execution)
  *
- * Maps messy bank SMS / UPI narrations (e.g. "UPI/42819/ZOMATO_ONLINE")
+ * Maps messy bank email / UPI narrations (e.g. "UPI/42819/ZOMATO_ONLINE")
  * to clean canonical merchant names and their respective category mappings.
  */
 

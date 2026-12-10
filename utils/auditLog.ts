@@ -109,7 +109,7 @@ export function formatIstShortTime(isoOrDate: string | Date | number): string {
 }
 
 // ── Secret redaction (logs are local, but never trust the input) ──────
-const SECRET_KEY_RE = /(password|passwd|secret|token|apikey|api[_-]?key|auth|authorization|authorisation|cookie|session|cvv|cvc|private[_-]?key|access[_-]?key|supabase.*key)/i;
+const SECRET_KEY_RE = /(password|passwd|secret|token|apikey|api[_-]?key|auth|authorization|authorisation|cookie|session|cvv|cvc|private[_-]?key|access[_-]?key)/i;
 const CARD_RE = /\b(?:\d[ -]?){13,19}\b/g;
 const SECRET_HINT_RE = /(Bearer\s+|Basic\s+|sk-[A-Za-z0-9]+|eyJ[A-Za-z0-9_-]{10,})/g;
 

@@ -15,14 +15,10 @@ import {
   Sun,
   Bell,
   Globe,
-  Grid3X3,
-  ShieldCheck,
-  Users,
   RefreshCw,
   Zap,
   Lock,
   Database,
-  Smartphone,
   Mail,
 } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
@@ -90,15 +86,13 @@ function Divider() {
 export default function SettingsIndex() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { currencyCode, userName, autoTrackSmsEnabled, pendingTransactions } = useSettingsStore();
+  const { currencyCode, userName, pendingTransactions } = useSettingsStore();
   const { isUpdateAvailable, isUpdatePending, activeVersion, isEmbeddedLaunch } = useAppUpdateManager();
 
   const currencySymbol = getCurrencySymbol(currencyCode);
   const updateBadge = isUpdatePending ? "Ready" : isUpdateAvailable ? "Update" : undefined;
   const autoTrackBadge = pendingTransactions?.length > 0
     ? `${pendingTransactions.length}`
-    : autoTrackSmsEnabled
-    ? "Active"
     : undefined;
 
   return (
@@ -158,13 +152,6 @@ export default function SettingsIndex() {
               value={`${currencyCode} (${currencySymbol})`}
               onPress={() => router.push("/settings/currency")}
             />
-            <Divider />
-            <Row
-              iconBg="#8CD9C8"
-              icon={<Users size={18} color="#fff" />}
-              label="Shared Group"
-              onPress={() => router.push("/settings/shared")}
-            />
           </SectionCard>
         </View>
 
@@ -191,8 +178,8 @@ export default function SettingsIndex() {
             <Divider />
             <Row
               iconBg="#FF9500"
-              icon={Platform.OS === 'ios' ? <Mail size={18} color="#fff" /> : <Smartphone size={18} color="#fff" />}
-              label={Platform.OS === 'ios' ? "Bank & Gmail Tracking" : "Auto Tracking"}
+              icon={<Mail size={18} color="#fff" />}
+              label="Bank & Gmail Tracking"
               badge={autoTrackBadge}
               onPress={() => router.push("/settings/auto-tracking")}
             />

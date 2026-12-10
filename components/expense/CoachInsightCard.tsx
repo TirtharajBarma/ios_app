@@ -8,10 +8,10 @@ import { AppText } from '@/components/ui';
 import AsyncStorage from '@/utils/storage';
 import { useExpenseStore, monthKeyOf } from '@/store/useExpenseStore';
 import { useSubscriptionStore } from '@/store/useSubscriptionStore';
-import { getAllCoachInsights, getUpcomingFixedSubscriptions, getUpcomingFixedCommitments, isFixedCommitmentCategory, COACH_DISMISSED_STORAGE_KEY, type CoachInsight, type CoachInsightType } from '@/utils/coachInsight';
+import { getAllCoachInsights, getUpcomingFixedCommitments, isFixedCommitmentCategory, COACH_DISMISSED_STORAGE_KEY, type CoachInsight, type CoachInsightType } from '@/utils/coachInsight';
 import { getBilledDueDate } from '@/utils/creditCard';
-import { getSubscriptionActivePrice, toLocalDateString } from '@/utils/date';
-import { convertCurrency } from '@/utils/currency';
+import { analyzePersonalSpending } from '@/utils/personalization';
+import { buildExpenseIntelligence } from '@/utils/expenseIntelligence';
 import { expenseColors } from '@/constants/expenseColors';
 import { ExpenseAccount } from '@/types/expense';
 
@@ -26,6 +26,7 @@ const TONE: Record<CoachInsightType, string> = {
   win: '#68D391',
   streak: '#FBBF24',
   pace: '#60A5FA',
+  habit: '#C4B5FD',
 };
 
 const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -65,6 +66,25 @@ export const CoachInsightCard: React.FC<CoachInsightCardProps> = ({
       }))
     );
   const subscriptions = useSubscriptionStore((s) => s.subscriptions);
+  const [coachDayKey, setCoachDayKey] = useState(() => dayKey(new Date()));
+  const intelligenceNow = useMemo(() => new Date(`${coachDayKey}T12:00:00`), [coachDayKey]);
+
+  const intelligence = useMemo(
+    () => buildExpenseIntelligence({
+      transactions,
+      categories,
+      accounts,
+      savingsVaults,
+      subscriptions,
+      monthlyBudget,
+      categoryBudgets,
+      selectedMonth,
+      currencyCode,
+      format: formatAmount,
+      now: intelligenceNow,
+    }),
+    [transactions, categories, accounts, savingsVaults, subscriptions, monthlyBudget, categoryBudgets, selectedMonth, currencyCode, formatAmount, intelligenceNow]
+  );
 
   const [dismissed, setDismissed] = useState<string[] | null>(null);
   const [activeIdx, setActiveIdx] = useState<number>(0);
@@ -90,6 +110,15 @@ export const CoachInsightCard: React.FC<CoachInsightCardProps> = ({
   }, []);
 
   useFocusEffect(syncDismissals);
+
+  // Refresh date-relative personalization if Home stays mounted across midnight.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const nextDayKey = dayKey(new Date());
+      setCoachDayKey((current) => (current === nextDayKey ? current : nextDayKey));
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Clean up timer on unmount
   useEffect(() => {
@@ -260,6 +289,16 @@ export const CoachInsightCard: React.FC<CoachInsightCardProps> = ({
       return raw;
     };
 
+    const personalized = intelligence.recommendations.length > 0 ? [] : analyzePersonalSpending({
+      transactions,
+      categories,
+      now,
+      format: coachFormat,
+      fixedCategoryIds: new Set(
+        categories.filter((category) => isFixedCommitmentCategory(category)).map((category) => category.id)
+      ),
+    });
+
     return getAllCoachInsights({
       now,
       budget,
@@ -278,10 +317,12 @@ export const CoachInsightCard: React.FC<CoachInsightCardProps> = ({
         noSpendStreak,
         underBudgetStreak,
       },
+      personalized,
+      intelligence,
       selectedCategoryId,
       format: coachFormat,
     });
-  }, [transactions, accounts, categories, monthlyBudget, categoryBudgets, selectedMonth, subscriptions, formatAmount, getTotalSpent, currencyCode, savingsVaults, getBudgetBufferAnalysis, selectedCategoryId]);
+  }, [transactions, accounts, categories, monthlyBudget, categoryBudgets, selectedMonth, subscriptions, formatAmount, getTotalSpent, currencyCode, savingsVaults, getBudgetBufferAnalysis, selectedCategoryId, coachDayKey, intelligence]);
 
   // Filter out any dismissed insights (Waterfall: next insight surfaces automatically)
   const activeInsights = useMemo(() => {
@@ -400,10 +441,10 @@ export const CoachInsightCard: React.FC<CoachInsightCardProps> = ({
       >
         <View style={[styles.dot, { backgroundColor: TONE[currentInsight.type] }]} />
         <View style={styles.textCol}>
-          <AppText style={styles.title} numberOfLines={1} ellipsizeMode="tail">
+          <AppText style={styles.title} numberOfLines={2} ellipsizeMode="tail">
             {currentInsight.title}
           </AppText>
-          <AppText style={styles.sub} numberOfLines={2} ellipsizeMode="tail">
+          <AppText style={styles.sub} numberOfLines={3} ellipsizeMode="tail">
             {currentInsight.sub}
           </AppText>
         </View>
@@ -489,7 +530,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   sub: {
-    color: expenseColors.textMuted,
+    color: expenseColors.textSubtle,
     fontSize: 12,
     lineHeight: 16,
     marginTop: 2,
@@ -512,7 +553,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   badgeText: {
-    color: expenseColors.textMuted,
+    color: expenseColors.textSubtle,
     fontSize: 11,
     fontWeight: '600',
   },
@@ -531,7 +572,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   undoText: {
-    color: expenseColors.textMuted,
+    color: expenseColors.textSubtle,
     fontSize: 13,
     fontWeight: '500',
   },

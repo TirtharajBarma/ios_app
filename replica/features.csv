@@ -20,7 +20,7 @@ Custom categories colour and icon,Organize,should,yes,yes,IconPicker CategoryIco
 Bulk select recategorise delete,Organize,should,yes,partial,ledger selection exists; recategorise unverified
 Export CSV or PDF,Privacy,should,yes,partial,JSON backup confirmed; CSV/PDF unverified
 Siri and Shortcuts quick add,Quick entry,should,yes,yes,app-intents/
-iCloud sync no account,Privacy,could,yes,partial,iCloud code present; Supabase also used
+iCloud sync no account,Privacy,could,yes,partial,Local-only build; no remote sync service is included
 On-device data no account,Privacy,must,yes,yes,SQLite
 Biometric app lock,Privacy,could,no,yes,added feature
 Android auto-tracking from notifications,Track,could,no,yes,added feature

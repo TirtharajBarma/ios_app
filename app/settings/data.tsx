@@ -42,6 +42,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useSubscriptionStore } from '@/store/useSubscriptionStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { getDeviceAiEngineInfo } from '@/services/onDeviceAi';
+import { disconnectGmail } from '@/services/expense/gmailSyncService';
 import { logAction, logException } from '@/utils/auditLog';
 import AsyncStorage from '@/utils/storage';
 
@@ -1060,19 +1061,21 @@ export default function YourDataScreen() {
 
   const executeEraseAll = async () => {
     try {
-      // 1. Reset Expense Store (transactions, accounts, categories, vaults, folders, budget, rules, walkthrough flag)
+      // 1. Disconnect Gmail and clear its OAuth/processed-message state.
+      await disconnectGmail();
+      // 2. Reset Expense Store (transactions, accounts, categories, vaults, folders, budget, rules, walkthrough flag)
       resetAllData();
-      // 2. Reset Subscriptions SQLite database and store
+      // 3. Reset Subscriptions SQLite database and store
       await clearAllSubscriptions();
-      // 3. Reset Settings profile (name, email, tagline, avatar)
+      // 4. Reset Settings profile (name, email, tagline, avatar)
       await resetSettings();
-      // 4. Clear exchange rate and transient caches
+      // 5. Clear exchange rate and transient caches
       await AsyncStorage.removeItem(EXCHANGE_RATE_CACHE_KEY).catch(() => {});
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       logAction('security', 'User performed Fresh Start / erased all stored data from Settings');
       Alert.alert(
         'All Data Erased',
-        'All stored accounts, transactions, folders, and subscriptions have been permanently removed.',
+        'All stored accounts, transactions, folders, subscriptions, Gmail connection data, and local settings have been permanently removed.',
         [{ text: 'OK', onPress: () => router.replace('/(tabs)') }]
       );
     } catch (err) {
@@ -1222,7 +1225,7 @@ export default function YourDataScreen() {
         {/* 2. On-Device AI Architecture & Privacy */}
         <View style={styles.sectionContainer}>
           <View style={styles.titleWithIcon}>
-            <Sparkles size={14} color="#EBB29A" />
+            {/* <Sparkles size={14} color="#EBB29A" /> */}
             <AppText style={styles.sectionTitle}>ON-DEVICE AI PRIVACY GUARANTEE</AppText>
           </View>
           <View style={styles.card}>
@@ -1307,7 +1310,7 @@ export default function YourDataScreen() {
               <View style={styles.featureTextCol}>
                 <AppText style={styles.featureTitle}>Device Diagnostics & Strict Privacy</AppText>
                 <AppText style={styles.featureSub}>
-                  Anonymous device telemetry (device model, OS version, and release version) is collected purely for stability, bug fixes, and compatibility. Your financial ledger, transactions, accounts, and budgets are strictly 100% on-device and never leave your phone. Your privacy is our topmost priority.
+                  Cashveil does not collect device telemetry or crash reports. Your financial ledger, transactions, accounts, and budgets are stored locally and never uploaded by Cashveil. Gmail import is user-initiated and read-only.
                 </AppText>
               </View>
             </View>

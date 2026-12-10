@@ -147,8 +147,6 @@ export async function buildBackupPayload(): Promise<BackupPayload> {
     billDueReminderEnabled: settingsState.billDueReminderEnabled,
     subscriptionReminderEnabled: settingsState.subscriptionReminderEnabled,
     faceIdEnabled: settingsState.faceIdEnabled,
-    analyticsEnabled: settingsState.analyticsEnabled,
-    crashReportsEnabled: settingsState.crashReportsEnabled,
     shortcutSaved: settingsState.shortcutSaved,
     customCategories: settingsState.customCategories,
   };
@@ -160,7 +158,7 @@ export async function buildBackupPayload(): Promise<BackupPayload> {
 
   // Ensure @expense_data_v1 and @expense_settings_v3 contain the freshest state
   async["@expense_data_v1"] = JSON.stringify({ state: expenseData, version: 0 });
-  // Merge over the stored blob so keys not listed above (shareGroups, autoTrack*, pendingTransactions) survive.
+  // Merge over the stored blob so keys not listed above (autoTrack*, pendingTransactions) survive.
   let storedSettings: Record<string, unknown> = {};
   try {
     storedSettings = JSON.parse(async["@expense_settings_v3"] || "{}") || {};
@@ -261,7 +259,7 @@ const ALLOWED_COLUMNS: Record<Table, string[]> = {
     "splitValue", "promoEnabled", "promoPrice", "promoDurationValue", 
     "promoDurationUnit", "promoStartDate", "promoEndDate", "isPaused", 
     "logoStyle", "originalLogo", "logoIcon", "logoImage", "serviceId", 
-    "brandVariant", "isShared", "sharedGroupId", "createdAt", "updatedAt"
+    "brandVariant", "createdAt", "updatedAt"
   ],
   transactions: [
     "id", "subscriptionId", "amount", "currency", "date", "createdAt"
@@ -530,8 +528,8 @@ export async function importBackup(): Promise<BackupSummary> {
       try {
         existing = JSON.parse(existingSettingsRaw || "{}") || {};
       } catch {}
-      // Device-bound state (joined groups, queued auto-tracked items) stays as it is on this device.
-      const { shareGroups: _g, shareGroup: _g1, pendingTransactions: _p, ...rest } = incoming as Record<string, unknown>;
+      // Queued auto-tracked items stay device-bound during restore.
+      const { pendingTransactions: _p, ...rest } = incoming as Record<string, unknown>;
       await AsyncStorage.setItem("@expense_settings_v3", JSON.stringify({ ...existing, ...rest }));
     }
   }

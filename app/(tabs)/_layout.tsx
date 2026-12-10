@@ -49,18 +49,18 @@ export default function TabsLayout() {
       </NativeTabs.Trigger>
 
       <NativeTabs.Trigger name="visualizer" disableAutomaticContentInsets={true}>
-        <NativeTabs.Trigger.Label>Visualizer</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Label>Trends</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon
           sf={{ default: 'chart.bar.xaxis', selected: 'chart.bar.xaxis' }}
           md={{ default: 'bar_chart', selected: 'bar_chart' }}
         />
       </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="import" disableAutomaticContentInsets={true}>
-        <NativeTabs.Trigger.Label>Import</NativeTabs.Trigger.Label>
+      <NativeTabs.Trigger name="outlook" disableAutomaticContentInsets={true}>
+        <NativeTabs.Trigger.Label>Outlook</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon
-          sf={{ default: 'arrow.down.doc', selected: 'arrow.down.doc.fill' }}
-          md={{ default: 'file_download', selected: 'file_download' }}
+          sf={{ default: 'sparkles', selected: 'sparkles' }}
+          md={{ default: 'auto_awesome', selected: 'auto_awesome' }}
         />
       </NativeTabs.Trigger>
 

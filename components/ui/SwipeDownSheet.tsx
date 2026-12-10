@@ -1,193 +1,127 @@
 /**
  * SwipeDownSheet
  *
- * A gesture-driven bottom sheet that closes with an iOS-style swipe-down.
- * Built on `react-native-gesture-handler` + `react-native-reanimated`.
+ * Native bottom sheet powered by `@expo/ui`:
+ * - iOS 26+: Real Apple Liquid Glass SwiftUI `.sheet` with native drag indicator,
+ *   concentric corners, and rubber-band swipe-down dismissal.
+ * - Android: Material 3 Jetpack Compose `ModalBottomSheet`.
+ * - Web: `BottomSheetDialog`.
  *
- * - Drag down anywhere on the sheet to dismiss.
- * - Flick = instant dismiss; small drag snaps back.
- * - Backdrop fades proportionally as the sheet is pulled.
- * - Always stays mounted so gesture handlers never unmount/remount.
- *   Hidden via translateY + pointerEvents when not visible.
- *
- * Usage:
- *   <SwipeDownSheet visible={open} onClose={() => setOpen(false)}>
- *     {content}
- *   </SwipeDownSheet>
+ * Supports both fixed-fraction detents (`heightRatio`) for scrollable sheets
+ * and automatic content-sizing (`fitToContents`).
  */
-import React, { useCallback, useEffect, useRef } from "react";
-import { StyleSheet, View, ViewStyle, StyleProp, useWindowDimensions } from "react-native";
-import {
-  GestureDetector,
-  Gesture,
-} from "react-native-gesture-handler";
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withSpring,
-  withTiming,
-  runOnJS,
-  interpolate,
-} from "react-native-reanimated";
-import { colors, spacing } from "@/constants";
+import React, { useMemo } from "react";
+import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
+import { BottomSheet, RNHostView } from "@expo/ui";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { colors } from "@/constants";
 
 export interface SwipeDownSheetProps {
   visible: boolean;
   onClose: () => void;
   children: React.ReactNode;
   containerStyle?: StyleProp<ViewStyle>;
-  /** Height as a fraction of screen. Default 0.84. */
+  /** Height as a fraction of screen (0-1). Ignored when `fitToContents` is true. */
   heightRatio?: number;
+  /** Auto-size the sheet to fit its content height. */
+  fitToContents?: boolean;
+  /** Show the native grabber handle at the top of the sheet. Default true. */
+  showDragIndicator?: boolean;
+  /** Optional dark frosted surface tint for iOS sheets with dense forms over bright content. */
+  surfaceTint?: string;
 }
-
-const SPRING_OPEN = { damping: 45, stiffness: 320, mass: 0.8 };
-const SPRING_CLOSE = { damping: 38, stiffness: 380, mass: 0.6 };
-const CLOSE_THRESHOLD = 80;
-const CLOSE_VELOCITY = 600;
 
 export default function SwipeDownSheet({
   visible,
   onClose,
   children,
   containerStyle,
-  heightRatio = 0.84,
+  heightRatio,
+  fitToContents = false,
+  showDragIndicator = true,
+  surfaceTint,
 }: SwipeDownSheetProps) {
-  const { height: SCREEN_HEIGHT } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const useFit = fitToContents || heightRatio === undefined;
+  const flatStyle = useMemo(() => StyleSheet.flatten(containerStyle) || {}, [containerStyle]);
 
-  // Start off-screen so the sheet is invisible on mount.
-  const translateY = useSharedValue(SCREEN_HEIGHT);
-  const backdropOpacity = useSharedValue(0);
+  const iosModifiers = useMemo(() => {
+    if (Platform.OS !== "ios") return undefined;
+    // Load SwiftUI modifiers only on iOS so Web/SSR and Android exports never evaluate @expo/ui/swift-ui.
+    const { preferredColorScheme } =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require("@expo/ui/swift-ui/modifiers") as typeof import("@expo/ui/swift-ui/modifiers");
+    return [preferredColorScheme("dark")];
+  }, []);
 
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  const snapPoints = useMemo(
+    () =>
+      !useFit && typeof heightRatio === "number"
+        ? [{ fraction: Math.min(0.98, Math.max(0.25, heightRatio)) }]
+        : undefined,
+    [useFit, heightRatio]
+  );
 
-  const prevVisible = useRef(visible);
-  const gestureClosing = useRef(false);
+  const padLeft = typeof flatStyle.paddingHorizontal === "number"
+    ? flatStyle.paddingHorizontal
+    : typeof flatStyle.paddingLeft === "number"
+    ? flatStyle.paddingLeft
+    : 20;
+  const padRight = typeof flatStyle.paddingHorizontal === "number"
+    ? flatStyle.paddingHorizontal
+    : typeof flatStyle.paddingRight === "number"
+    ? flatStyle.paddingRight
+    : 20;
+  const requestedTop = typeof flatStyle.paddingTop === "number" ? flatStyle.paddingTop : undefined;
+  const minTopPad = showDragIndicator ? (Platform.OS === "ios" ? 30 : 14) : 14;
+  const padTop = requestedTop !== undefined ? Math.max(minTopPad, requestedTop) : minTopPad;
+  const padBottom = typeof flatStyle.paddingBottom === "number"
+    ? flatStyle.paddingBottom
+    : Platform.OS === "ios"
+    ? 14
+    : Math.max(insets.bottom + 14, 22);
 
-  // ── Animated helpers ────────────────────────────────────────────────
-  const animateOpen = useCallback(() => {
-    translateY.value = SCREEN_HEIGHT;
-    translateY.value = withSpring(0, SPRING_OPEN);
-    backdropOpacity.value = withTiming(1, { duration: 240 });
-  }, [backdropOpacity, translateY, SCREEN_HEIGHT]);
+  const androidBg =
+    typeof flatStyle.backgroundColor === "string"
+      ? flatStyle.backgroundColor
+      : colors.surface;
 
-  const animateClose = useCallback(() => {
-    backdropOpacity.value = withTiming(0, { duration: 200 });
-    translateY.value = withSpring(SCREEN_HEIGHT, SPRING_CLOSE);
-  }, [backdropOpacity, translateY, SCREEN_HEIGHT]);
-
-  // ── Prop-driven open / close ────────────────────────────────────────
-  useEffect(() => {
-    if (visible && !prevVisible.current) {
-      gestureClosing.current = false;
-      animateOpen();
-    } else if (!visible && prevVisible.current) {
-      if (!gestureClosing.current) {
-        animateClose();
-      }
-    }
-    prevVisible.current = visible;
-  }, [visible, animateOpen, animateClose]);
-
-  // ── Gesture dismiss ────────────────────────────────────────────────
-  const dismiss = useCallback(() => {
-    gestureClosing.current = true;
-    animateClose();
-    onCloseRef.current();
-  }, [animateClose]);
-
-  const pan = Gesture.Pan()
-    .activeOffsetY([10, 500])
-    .onUpdate((e) => {
-      "worklet";
-      translateY.value = Math.max(0, e.translationY);
-      backdropOpacity.value = interpolate(
-        translateY.value,
-        [0, 300],
-        [1, 0.15],
-        "clamp",
-      );
-    })
-    .onEnd((e) => {
-      "worklet";
-      if (translateY.value > CLOSE_THRESHOLD || e.velocityY > CLOSE_VELOCITY) {
-        runOnJS(dismiss)();
-      } else {
-        translateY.value = withSpring(0, SPRING_OPEN);
-        backdropOpacity.value = withTiming(1, { duration: 160 });
-      }
-    });
-
-  const backdropTap = Gesture.Tap().onEnd(() => {
-    "worklet";
-    runOnJS(dismiss)();
-  });
-
-  // ── Animated styles ────────────────────────────────────────────────
-  const sheetStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }],
-  }));
-
-  const backdropStyle = useAnimatedStyle(() => ({
-    opacity: backdropOpacity.value,
-  }));
+  const innerPaddingStyle: ViewStyle = {
+    paddingTop: padTop,
+    paddingBottom: padBottom,
+    paddingLeft: padLeft,
+    paddingRight: padRight,
+  };
 
   return (
-    <View
-      style={styles.overlay}
-      pointerEvents={visible ? "auto" : "none"}
+    <BottomSheet
+      isPresented={visible}
+      onDismiss={onClose}
+      showDragIndicator={showDragIndicator}
+      snapPoints={snapPoints}
+      contentPadding={{ top: 0, bottom: 0, left: 0, right: 0 }}
+      // Leave containerColor undefined on iOS unless surfaceTint is supplied for dense forms
+      // (`presentationBackground` paints the grabber and bottom home-indicator safe area edge-to-edge).
+      containerColor={Platform.OS === "ios" ? surfaceTint : androidBg}
+      scrimColor={Platform.OS === "android" ? "rgba(0, 0, 0, 0.62)" : undefined}
+      modifiers={iosModifiers}
     >
-      <GestureDetector gesture={backdropTap}>
-        <Animated.View style={[styles.backdrop, backdropStyle]} />
-      </GestureDetector>
-
-      <Animated.View
-        style={[
-          styles.sheet,
-          heightRatio ? { height: `${heightRatio * 100}%` } : undefined,
-          sheetStyle,
-          containerStyle,
-        ]}
-      >
-        <GestureDetector gesture={pan}>
-          <View style={styles.handleContainer}>
-            <View style={styles.handle} />
-          </View>
-        </GestureDetector>
-        {children}
-      </Animated.View>
-    </View>
+      <RNHostView matchContents={useFit ? { vertical: true } : false}>
+        <View style={[useFit ? styles.fitInner : styles.flexInner, innerPaddingStyle]}>
+          {children}
+        </View>
+      </RNHostView>
+    </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: {
-    ...StyleSheet.absoluteFill,
-    justifyContent: "flex-end",
-    zIndex: 999,
-  },
-  backdrop: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: "rgba(0, 0, 0, 0.6)",
-  },
-  sheet: {
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    paddingTop: 0,
-  },
-  handleContainer: {
+  fitInner: {
     width: "100%",
-    paddingTop: spacing[8],
-    paddingBottom: spacing[12],
-    alignItems: "center",
-    justifyContent: "center",
+    paddingBottom: 10,
   },
-  handle: {
-    width: 36,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: "#3A3A3C",
-    alignSelf: "center",
+  flexInner: {
+    flex: 1,
+    width: "100%",
   },
 });

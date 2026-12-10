@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import {
   View,
   StyleSheet,
@@ -7,17 +7,12 @@ import {
   Switch,
   Platform,
   Alert,
-  AppState,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ChevronLeft,
-  Smartphone,
   Zap,
-  Sparkles,
-  ShieldCheck,
-  ChevronRight,
   ChevronDown,
   Building2,
   ExternalLink,
@@ -36,12 +31,6 @@ import { useSettingsStore } from '@/store/useSettingsStore';
 import { useExpenseStore } from '@/store/useExpenseStore';
 import { expenseColors } from '@/constants/expenseColors';
 import {
-  checkAutoTrackPermissions,
-  openAutoTrackPermissionSettings,
-  simulateIncomingFinancialMessage,
-  drainPendingNativeTransactions,
-} from '@/services/expense/autoTrackService';
-import {
   saveGmailSession,
   getGmailSession,
   disconnectGmail,
@@ -57,8 +46,6 @@ export default function AutoTrackingScreen() {
   const insets = useSafeAreaInsets();
 
   const {
-    autoTrackSmsEnabled,
-    setAutoTrackSmsEnabled,
     autoTrackAutoApprove,
     setAutoTrackAutoApprove,
     autoTrackDefaultAccountId,
@@ -66,9 +53,6 @@ export default function AutoTrackingScreen() {
   } = useSettingsStore();
 
   const { accounts, currencySymbol } = useExpenseStore();
-
-  const [hasPermission, setHasPermission] = useState<boolean>(false);
-  const isAndroid = Platform.OS === 'android';
 
   const [gmailSession, setGmailSession] = useState<GmailSession | null>(null);
   const [isGmailSyncing, setIsGmailSyncing] = useState<boolean>(false);
@@ -81,6 +65,10 @@ export default function AutoTrackingScreen() {
     process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ||
     Constants.expoConfig?.extra?.googleWebClientId ||
     '';
+  const googleAndroidClientId =
+    process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID ||
+    Constants.expoConfig?.extra?.googleAndroidClientId ||
+    '';
 
   const redirectUri = useMemo(() => {
     if (Platform.OS === 'ios' && googleIosClientId) {
@@ -90,7 +78,8 @@ export default function AutoTrackingScreen() {
     return undefined;
   }, [googleIosClientId]);
 
-  const [authRequest, authResponse, promptGoogleAsync] = Google.useAuthRequest({
+  const [, authResponse, promptGoogleAsync] = Google.useAuthRequest({
+    androidClientId: googleAndroidClientId,
     iosClientId: googleIosClientId,
     webClientId: googleWebClientId,
     redirectUri,
@@ -101,51 +90,7 @@ export default function AutoTrackingScreen() {
     },
   });
 
-  useEffect(() => {
-    getGmailSession().then(setGmailSession);
-  }, []);
-
-  useEffect(() => {
-    if (authResponse?.type === 'success' && authResponse.authentication?.accessToken) {
-      const { accessToken, refreshToken, expiresIn } = authResponse.authentication;
-      (async () => {
-        const email = (await fetchGoogleUserEmail(accessToken)) || 'Bank Gmail';
-        const usedClientId =
-          Platform.OS === 'ios' ? googleIosClientId : googleWebClientId || googleIosClientId;
-        await saveGmailSession({
-          accessToken,
-          refreshToken,
-          expiresAt: expiresIn ? Date.now() + expiresIn * 1000 : undefined,
-          clientId: usedClientId,
-          userEmail: email,
-          connectedAt: Date.now(),
-        });
-        const session = await getGmailSession();
-        setGmailSession(session);
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-        handleSyncGmail();
-      })();
-    }
-  }, [authResponse]);
-
-  const handleConnectGmail = async () => {
-    Haptics.selectionAsync().catch(() => {});
-    if (!googleIosClientId && !googleWebClientId) {
-      Alert.alert(
-        'Google Client ID Needed',
-        'To connect Gmail, add your free Google OAuth Client ID to your .env file:\n\nEXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID=<your-id>\n\nSee terminal instructions.',
-        [{ text: 'OK' }]
-      );
-      return;
-    }
-    try {
-      await promptGoogleAsync();
-    } catch (e: any) {
-      Alert.alert('Google Sign-In Error', e?.message || 'Could not launch Google authentication.');
-    }
-  };
-
-  const handleSyncGmail = async () => {
+  const handleSyncGmail = useCallback(async () => {
     Haptics.selectionAsync().catch(() => {});
     setIsGmailSyncing(true);
     try {
@@ -165,6 +110,58 @@ export default function AutoTrackingScreen() {
     } finally {
       setIsGmailSyncing(false);
     }
+  }, []);
+
+  useEffect(() => {
+    getGmailSession().then(setGmailSession);
+  }, []);
+
+  useEffect(() => {
+    if (authResponse?.type === 'success' && authResponse.authentication?.accessToken) {
+      const { accessToken, refreshToken, expiresIn } = authResponse.authentication;
+      (async () => {
+        const email = (await fetchGoogleUserEmail(accessToken)) || 'Bank Gmail';
+        const usedClientId = Platform.OS === 'android'
+          ? googleAndroidClientId
+          : Platform.OS === 'ios'
+            ? googleIosClientId
+            : googleWebClientId;
+        await saveGmailSession({
+          accessToken,
+          refreshToken,
+          expiresAt: expiresIn ? Date.now() + expiresIn * 1000 : undefined,
+          clientId: usedClientId,
+          userEmail: email,
+          connectedAt: Date.now(),
+        });
+        const session = await getGmailSession();
+        setGmailSession(session);
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        handleSyncGmail();
+      })();
+    }
+  }, [authResponse, googleAndroidClientId, googleIosClientId, googleWebClientId, handleSyncGmail]);
+
+  const handleConnectGmail = async () => {
+    Haptics.selectionAsync().catch(() => {});
+    const clientIdReady = Platform.OS === 'android'
+      ? Boolean(googleAndroidClientId)
+      : Platform.OS === 'ios'
+        ? Boolean(googleIosClientId)
+        : Boolean(googleWebClientId);
+    if (!clientIdReady) {
+      Alert.alert(
+        'Google Client ID Needed',
+        `To connect Gmail on ${Platform.OS}, add the matching Google OAuth Client ID to your build environment.`,
+        [{ text: 'OK' }]
+      );
+      return;
+    }
+    try {
+      await promptGoogleAsync();
+    } catch (e: any) {
+      Alert.alert('Google Sign-In Error', e?.message || 'Could not launch Google authentication.');
+    }
   };
 
   const handleDisconnectGmail = async () => {
@@ -181,32 +178,6 @@ export default function AutoTrackingScreen() {
         },
       },
     ]);
-  };
-
-  const syncPermission = async () => {
-    const status = await checkAutoTrackPermissions();
-    setHasPermission(status.isGranted);
-  };
-
-  useEffect(() => {
-    syncPermission();
-
-    const sub = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active') {
-        syncPermission();
-        drainPendingNativeTransactions();
-      }
-    });
-
-    return () => sub.remove();
-  }, []);
-
-  const handleToggleAutoTrack = async (val: boolean) => {
-    Haptics.selectionAsync().catch(() => {});
-    if (val && isAndroid && !hasPermission) {
-      await openAutoTrackPermissionSettings();
-    }
-    await setAutoTrackSmsEnabled(val);
   };
 
   const handleToggleAutoApprove = async (val: boolean) => {
@@ -239,22 +210,6 @@ export default function AutoTrackingScreen() {
     setAutoTrackDefaultAccountId(accId);
   };
 
-  const handleSimulateTest = async () => {
-    Haptics.selectionAsync().catch(() => {});
-    const sampleText =
-      'HDFC Bank: Rs 450.00 debited from a/c **1234 on 08-OCT-26 to STARBUCKS. Avail Bal: Rs 14,200.';
-    const res = await simulateIncomingFinancialMessage(sampleText, 'HDFC Bank');
-    if (res) {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      Alert.alert(
-        'Transaction Parsed',
-        `Extracted: ${res.currency} ${res.amount.toFixed(2)} at ${res.merchant || 'Unknown'}\n\nCheck your Ledger tab to review and verify this transaction.`,
-        [{ text: 'OK' }]
-      );
-    } else {
-      Alert.alert('Parser Test', 'Sample alert could not be parsed.');
-    }
-  };
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
@@ -273,7 +228,7 @@ export default function AutoTrackingScreen() {
         </TouchableOpacity>
 
         <AppText style={styles.headerTitle}>
-          {Platform.OS === 'ios' ? 'Bank Auto-Tracking' : 'Auto Tracking'}
+          Bank Gmail Sync
         </AppText>
 
         <View style={styles.headerRightSpacer} />
@@ -356,7 +311,7 @@ export default function AutoTrackingScreen() {
 
         <View style={styles.sectionFooterWrap}>
           <AppText style={styles.sectionFooterText}>
-            Cashveil reads only bank transaction alerts (debited, spent). Personal and work emails are never accessed. All parsing occurs 100% locally on your iPhone.
+            Cashveil uses read-only Gmail access for bank transaction emails. Personal and work emails are not imported, and parsing stays on-device.
           </AppText>
         </View>
 
@@ -418,100 +373,6 @@ export default function AutoTrackingScreen() {
               </View>
             </NativeLiquidMenu>
           </View>
-        </View>
-
-        {/* ── ANDROID SMS DETECTION (ANDROID ONLY) ── */}
-        {isAndroid && (
-          <>
-            <View style={styles.sectionHeaderWrap}>
-              <AppText style={styles.sectionHeader}>ANDROID SMS DETECTION</AppText>
-            </View>
-
-            <View style={styles.groupedInsetCard}>
-              <View style={styles.groupedRowItem}>
-                <View style={styles.iconRowLeft}>
-                  <View style={styles.iconSquare}>
-                    <Smartphone size={17} color={expenseColors.accentPeach} />
-                  </View>
-                  <View style={{ flex: 1, marginRight: 8 }}>
-                    <AppText style={styles.rowTitle}>Auto-Track SMS</AppText>
-                    <AppText style={styles.rowSubtitle}>
-                      Detect debit & credit alerts from bank SMS
-                    </AppText>
-                  </View>
-                </View>
-                <Switch
-                  value={autoTrackSmsEnabled}
-                  onValueChange={handleToggleAutoTrack}
-                  trackColor={{ false: '#282B37', true: expenseColors.accentPeach }}
-                  thumbColor={autoTrackSmsEnabled ? '#FFFFFF' : '#8E8E93'}
-                  ios_backgroundColor="#282B37"
-                />
-              </View>
-
-              <View style={styles.divider} />
-
-              <TouchableOpacity
-                style={styles.groupedRowItem}
-                activeOpacity={0.7}
-                onPress={openAutoTrackPermissionSettings}
-              >
-                <View style={styles.iconRowLeft}>
-                  <View style={styles.iconSquare}>
-                    <ShieldCheck size={17} color={expenseColors.accentPeach} />
-                  </View>
-                  <View style={{ flex: 1, marginRight: 8 }}>
-                    <AppText style={styles.rowTitle}>SMS Permission</AppText>
-                    <AppText style={styles.rowSubtitle}>
-                      {hasPermission
-                        ? 'Granted · Background listener active'
-                        : 'Tap "Cashveil" and toggle on "Allow notification access"'}
-                    </AppText>
-                  </View>
-                </View>
-
-                {hasPermission ? (
-                  <View style={styles.statusPillActive}>
-                    <AppText style={styles.statusPillActiveText}>Active</AppText>
-                  </View>
-                ) : (
-                  <View style={styles.actionPillBtn}>
-                    <AppText style={styles.actionPillBtnText}>Enable</AppText>
-                    <ExternalLink size={11} color={expenseColors.accentPeach} />
-                  </View>
-                )}
-              </TouchableOpacity>
-            </View>
-          </>
-        )}
-
-
-
-
-        {/* ── SECTION 3: TESTING & SIMULATION ── */}
-        <View style={styles.sectionHeaderWrap}>
-          <AppText style={styles.sectionHeader}>TESTING</AppText>
-        </View>
-
-        <View style={styles.groupedInsetCard}>
-          <TouchableOpacity
-            style={styles.groupedRowItem}
-            activeOpacity={0.7}
-            onPress={handleSimulateTest}
-          >
-            <View style={styles.iconRowLeft}>
-              <View style={styles.iconSquare}>
-                <Sparkles size={17} color={expenseColors.accentPeach} />
-              </View>
-              <View style={{ flex: 1, marginRight: 8 }}>
-                <AppText style={styles.rowTitle}>Simulate Bank Alert</AppText>
-                <AppText style={styles.rowSubtitle}>
-                  Dispatch a sample ₹450 Starbucks SMS to test local parsing
-                </AppText>
-              </View>
-            </View>
-            <ChevronRight size={18} color={expenseColors.textSubtle} />
-          </TouchableOpacity>
         </View>
 
         {/* ── FOOTER CAPTION ── */}
@@ -657,19 +518,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 107, 107, 0.12)',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  statusPillActive: {
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 7,
-    backgroundColor: 'rgba(52, 199, 89, 0.15)',
-    borderWidth: 0.8,
-    borderColor: 'rgba(52, 199, 89, 0.3)',
-  },
-  statusPillActiveText: {
-    color: '#34C759',
-    fontSize: 11,
-    fontWeight: '700',
   },
   sectionFooterWrap: {
     paddingHorizontal: 20,

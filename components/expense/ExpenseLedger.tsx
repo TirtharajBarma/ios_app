@@ -11,6 +11,7 @@ import {
   Keyboard,
   Alert,
 } from 'react-native';
+import { GlassView, isGlassEffectAPIAvailable } from 'expo-glass-effect';
 import { useRouter, useFocusEffect, useScrollToTop } from 'expo-router';
 import { handleTabFocus } from '@/services/navigation/tabTracker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -308,14 +309,6 @@ const LedgerTransactionRow = React.memo<LedgerTransactionRowProps>(({
         : 0;
     return splitCollected >= splitTotalLent;
   }, [tx.split]);
-
-  const rowBgStyle = isDebtLend
-    ? (isSettled ? styles.rowSettledBg : styles.rowDebtLendBg)
-    : isDebtBorrow
-    ? (isSettled ? styles.rowSettledBg : styles.rowDebtBorrowBg)
-    : isSplit
-    ? (splitIsAllSettled ? styles.rowSettledBg : styles.rowSplitBg)
-    : null;
 
   const isSplitReturn =
     cat.id === 'cat_split_return' ||
@@ -1291,18 +1284,50 @@ export const ExpenseLedger: React.FC = () => {
 
   // Sort All Transactions Strictly Reverse-Chronologically (Newest Date First, Newest Added First)
   const sortedFilteredTxs = useMemo(() => {
+    // The store keeps its primary transaction array ordered. Keep that reference
+    // on the common unfiltered path; retain the sort fallback for legacy data.
+    if (filteredTxs === transactions) {
+      let isSorted = true;
+      for (let i = 1; i < transactions.length; i += 1) {
+        if (compareTransactions(transactions[i - 1], transactions[i]) > 0) {
+          isSorted = false;
+          break;
+        }
+      }
+      if (isSorted) return transactions;
+    }
     return [...filteredTxs].sort(compareTransactions);
-  }, [filteredTxs]);
+  }, [filteredTxs, transactions]);
 
-  // Group All Transactions by Date and Folder with Guaranteed Descending Date Order & Month Banners
+  const hasActiveFilter =
+    isSearchActive || activeAccountFilter !== 'All' || selectedCategoryFilter !== 'All';
+
+  const availableMonthCount = useMemo(() => {
+    if (hasActiveFilter) return 0;
+    const monthKeys = new Set<string>();
+    for (const tx of sortedFilteredTxs) {
+      const monthKey = (tx.date || '').slice(0, 7) || 'other';
+      monthKeys.add(monthKey);
+    }
+    return monthKeys.size;
+  }, [hasActiveFilter, sortedFilteredTxs]);
+
+  // Group visible transactions by date and folder; older months are deferred until requested.
   const dateGroups: LedgerDateGroup[] = useMemo(() => {
     const groupsMap = new Map<string, { dateHeading: string; items: LedgerGroupItem[] }>();
     const monthStatsMap = new Map<string, LedgerMonthStats>();
 
-    sortedFilteredTxs.forEach((tx) => {
+    const visibleMonthKeys = new Set<string>();
+    for (const tx of sortedFilteredTxs) {
       const rawDate = tx.date || '';
       const dateKey = rawDate.slice(0, 10);
       const monthKey = rawDate.slice(0, 7) || 'other';
+
+      if (!hasActiveFilter && !visibleMonthKeys.has(monthKey)) {
+        visibleMonthKeys.add(monthKey);
+        if (visibleMonthKeys.size > visibleMonthsCount) break;
+      }
+
       const dateHeading = formatCachedDateHeading(dateKey, rawDate);
 
       // Accumulate monthly stats
@@ -1361,7 +1386,7 @@ export const ExpenseLedger: React.FC = () => {
           tx,
         });
       }
-    });
+    }
 
     // Return as array sorted strictly by ISO date descending (newest at top)
     const sortedEntries = Array.from(groupsMap.entries()).sort((a, b) => b[0].localeCompare(a[0]));
@@ -1380,28 +1405,12 @@ export const ExpenseLedger: React.FC = () => {
         items: val.items,
       };
     });
-  }, [sortedFilteredTxs, folderById]);
+  }, [hasActiveFilter, sortedFilteredTxs, folderById, visibleMonthsCount]);
 
-  const hasActiveFilter =
-    isSearchActive || activeAccountFilter !== 'All' || selectedCategoryFilter !== 'All';
-
-  const { displayedDateGroups, hiddenMonthsCount } = useMemo(() => {
-    if (hasActiveFilter) {
-      return { displayedDateGroups: dateGroups, hiddenMonthsCount: 0 };
-    }
-    const seenMonths = new Set<string>();
-    const visible: LedgerDateGroup[] = [];
-    for (const g of dateGroups) {
-      seenMonths.add(g.monthKey);
-      if (seenMonths.size <= visibleMonthsCount) {
-        visible.push(g);
-      }
-    }
-    return {
-      displayedDateGroups: visible,
-      hiddenMonthsCount: Math.max(0, seenMonths.size - visibleMonthsCount),
-    };
-  }, [dateGroups, hasActiveFilter, visibleMonthsCount]);
+  const displayedDateGroups = dateGroups;
+  const hiddenMonthsCount = hasActiveFilter
+    ? 0
+    : Math.max(0, availableMonthCount - visibleMonthsCount);
 
   const handleOpenTxDetails = useCallback(
     (txId: string) => {
@@ -1662,7 +1671,13 @@ export const ExpenseLedger: React.FC = () => {
         )}
       </View>
     ),
-    [smartSearchQuery, activeAccountFilter, selectedCategoryFilter]
+    [
+      smartSearchQuery,
+      activeAccountFilter,
+      selectedCategoryFilter,
+      handleClearSearch,
+      setActiveAccountFilter,
+    ]
   );
 
   return (
@@ -1872,36 +1887,76 @@ export const ExpenseLedger: React.FC = () => {
                 }}
                 style={{ alignSelf: 'flex-start' }}
               >
-                <View style={[styles.categoryFilterTrigger, selectedCategoryFilter !== 'All' && styles.categoryFilterTriggerActive]}>
-                  <View style={styles.categoryFilterTriggerLeft}>
-                    <Tag size={13} color={selectedCategoryFilter !== 'All' ? expenseColors.accentPeach : '#8E919D'} />
-                    <AppText
-                      style={[
-                        styles.categoryFilterTriggerText,
-                        selectedCategoryFilter !== 'All' && styles.categoryFilterTriggerTextActive,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {selectedCategoryFilter === 'All'
-                        ? 'All categories'
-                        : getCategoryObj(selectedCategoryFilter)?.name || 'Category'}
-                    </AppText>
+                {Platform.OS === 'ios' && isGlassEffectAPIAvailable() ? (
+                  <GlassView
+                    style={[styles.categoryFilterTrigger, styles.categoryFilterTriggerGlass]}
+                    isInteractive={true}
+                    glassEffectStyle="regular"
+                    colorScheme="dark"
+                    tintColor={selectedCategoryFilter !== 'All' ? 'rgba(248, 177, 149, 0.22)' : undefined}
+                  >
+                    <View style={styles.categoryFilterTriggerLeft}>
+                      <Tag size={13} color={selectedCategoryFilter !== 'All' ? expenseColors.accentPeach : '#8E919D'} />
+                      <AppText
+                        style={[
+                          styles.categoryFilterTriggerText,
+                          selectedCategoryFilter !== 'All' && styles.categoryFilterTriggerTextActive,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {selectedCategoryFilter === 'All'
+                          ? 'All categories'
+                          : getCategoryObj(selectedCategoryFilter)?.name || 'Category'}
+                      </AppText>
+                    </View>
+                    <ChevronDown size={13} color={selectedCategoryFilter !== 'All' ? expenseColors.accentPeach : '#8E919D'} />
+                  </GlassView>
+                ) : (
+                  <View style={[styles.categoryFilterTrigger, selectedCategoryFilter !== 'All' && styles.categoryFilterTriggerActive]}>
+                    <View style={styles.categoryFilterTriggerLeft}>
+                      <Tag size={13} color={selectedCategoryFilter !== 'All' ? expenseColors.accentPeach : '#8E919D'} />
+                      <AppText
+                        style={[
+                          styles.categoryFilterTriggerText,
+                          selectedCategoryFilter !== 'All' && styles.categoryFilterTriggerTextActive,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {selectedCategoryFilter === 'All'
+                          ? 'All categories'
+                          : getCategoryObj(selectedCategoryFilter)?.name || 'Category'}
+                      </AppText>
+                    </View>
+                    <ChevronDown size={13} color={selectedCategoryFilter !== 'All' ? expenseColors.accentPeach : '#8E919D'} />
                   </View>
-                  <ChevronDown size={13} color={selectedCategoryFilter !== 'All' ? expenseColors.accentPeach : '#8E919D'} />
-                </View>
+                )}
               </NativeLiquidMenu>
 
               {selectedCategoryFilter !== 'All' && (
                 <TouchableOpacity
-                  style={styles.clearCategoryPill}
-                  activeOpacity={0.7}
+                  style={Platform.OS === 'ios' && isGlassEffectAPIAvailable() ? styles.glassButtonTouchWrap : styles.clearCategoryPill}
+                  activeOpacity={0.75}
                   onPress={() => {
                     Haptics.selectionAsync().catch(() => {});
                     setSelectedCategoryFilter('All');
                   }}
                 >
-                  <AppText style={styles.clearCategoryPillText}>Reset</AppText>
-                  <X size={11} color={expenseColors.accentPeach} />
+                  {Platform.OS === 'ios' && isGlassEffectAPIAvailable() ? (
+                    <GlassView
+                      style={[styles.clearCategoryPill, styles.clearCategoryPillGlass]}
+                      isInteractive={true}
+                      glassEffectStyle="regular"
+                      colorScheme="dark"
+                    >
+                      <AppText style={styles.clearCategoryPillText}>Reset</AppText>
+                      <X size={11} color={expenseColors.accentPeach} />
+                    </GlassView>
+                  ) : (
+                    <>
+                      <AppText style={styles.clearCategoryPillText}>Reset</AppText>
+                      <X size={11} color={expenseColors.accentPeach} />
+                    </>
+                  )}
                 </TouchableOpacity>
               )}
             </View>
@@ -1909,7 +1964,7 @@ export const ExpenseLedger: React.FC = () => {
             {/* Pending Dues / Debts Compact Shortcut Button on Right */}
             {hasPendingDebts && !isSelectMode && (
               <TouchableOpacity
-                style={styles.pendingDebtShortcutBtn}
+                style={Platform.OS === 'ios' && isGlassEffectAPIAvailable() ? styles.glassButtonTouchWrap : styles.pendingDebtShortcutBtn}
                 activeOpacity={0.75}
                 onPress={() => {
                   Keyboard.dismiss();
@@ -1918,11 +1973,29 @@ export const ExpenseLedger: React.FC = () => {
                   router.push('/receivables');
                 }}
               >
-                <HandCoins size={12} color={expenseColors.accentPeach} strokeWidth={1.75} />
-                <AppText style={styles.pendingDebtShortcutText}>
-                  {pendingDebtsCount} due
-                </AppText>
-                <ChevronRight size={11} color={expenseColors.accentPeach} />
+                {Platform.OS === 'ios' && isGlassEffectAPIAvailable() ? (
+                  <GlassView
+                    style={[styles.pendingDebtShortcutBtn, styles.pendingDebtShortcutGlass]}
+                    isInteractive={true}
+                    glassEffectStyle="regular"
+                    colorScheme="dark"
+                    tintColor="rgba(248, 177, 149, 0.16)"
+                  >
+                    <HandCoins size={12} color={expenseColors.accentPeach} strokeWidth={1.75} />
+                    <AppText style={styles.pendingDebtShortcutText}>
+                      {pendingDebtsCount} due
+                    </AppText>
+                    <ChevronRight size={11} color={expenseColors.accentPeach} />
+                  </GlassView>
+                ) : (
+                  <>
+                    <HandCoins size={12} color={expenseColors.accentPeach} strokeWidth={1.75} />
+                    <AppText style={styles.pendingDebtShortcutText}>
+                      {pendingDebtsCount} due
+                    </AppText>
+                    <ChevronRight size={11} color={expenseColors.accentPeach} />
+                  </>
+                )}
               </TouchableOpacity>
             )}
           </View>
@@ -2454,6 +2527,16 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(248, 177, 149, 0.1)',
     borderColor: 'rgba(248, 177, 149, 0.3)',
   },
+  categoryFilterTriggerGlass: {
+    backgroundColor: 'transparent',
+    borderWidth: 0,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  glassButtonTouchWrap: {
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
   categoryFilterTriggerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2479,6 +2562,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.07)',
   },
+  clearCategoryPillGlass: {
+    backgroundColor: 'transparent',
+    borderWidth: 0,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
   clearCategoryPillText: {
     color: expenseColors.accentPeach,
     fontSize: 12,
@@ -2494,6 +2583,12 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     borderColor: 'rgba(248, 177, 149, 0.25)',
+  },
+  pendingDebtShortcutGlass: {
+    backgroundColor: 'transparent',
+    borderWidth: 0,
+    borderRadius: 999,
+    overflow: 'hidden',
   },
   pendingDebtShortcutText: {
     color: expenseColors.accentPeach,

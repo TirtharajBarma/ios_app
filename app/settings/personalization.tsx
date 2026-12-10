@@ -258,7 +258,7 @@ export default function PersonalizationScreen() {
                 style={styles.textInput}
                 value={emailInput}
                 onChangeText={setEmailInput}
-                placeholder="e.g. alex@example.com"
+                placeholder="name@domain.com"
                 placeholderTextColor={colors.textMuted}
                 maxLength={60}
                 keyboardType="email-address"

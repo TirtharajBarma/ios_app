@@ -31,7 +31,7 @@ import {
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 
-import { AppText } from '@/components/ui';
+import { AppText, LiquidGlassSegmentedControl } from '@/components/ui';
 import { expenseColors } from '@/constants/expenseColors';
 import { useExpenseStore, getUserCategories } from '@/store/useExpenseStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -175,52 +175,17 @@ export default function MonthlyBudgetScreen() {
           </AppText>
         </View>
 
-        {/* Segmented Control Toggle: OVERALL | BY CATEGORY */}
-        <View style={styles.segmentedContainer}>
-          <TouchableOpacity
-            style={[
-              styles.segmentBtn,
-              activeTab === 'overall' && styles.segmentBtnActive,
-            ]}
-            activeOpacity={0.8}
-            onPress={() => {
-              Keyboard.dismiss();
-              Haptics.selectionAsync();
-              setActiveTab('overall');
-            }}
-          >
-            <AppText
-              style={[
-                styles.segmentText,
-                activeTab === 'overall' && styles.segmentTextActive,
-              ]}
-            >
-              OVERALL
-            </AppText>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.segmentBtn,
-              activeTab === 'category' && styles.segmentBtnActive,
-            ]}
-            activeOpacity={0.8}
-            onPress={() => {
-              Keyboard.dismiss();
-              Haptics.selectionAsync();
-              setActiveTab('category');
-            }}
-          >
-            <AppText
-              style={[
-                styles.segmentText,
-                activeTab === 'category' && styles.segmentTextActive,
-              ]}
-            >
-              BY CATEGORY
-            </AppText>
-          </TouchableOpacity>
-        </View>
+        {/* Segmented Control Toggle: Overall | By Category */}
+        <LiquidGlassSegmentedControl<'overall' | 'category'>
+          values={['overall', 'category']}
+          labels={{ overall: 'Overall', category: 'By Category' }}
+          selectedValue={activeTab}
+          onValueChange={(nextTab) => {
+            Keyboard.dismiss();
+            setActiveTab(nextTab);
+          }}
+          style={{ marginHorizontal: 18, marginBottom: 20 }}
+        />
 
         {/* ══════════════════════════════════════════════
             TAB 1: OVERALL BUDGET VIEW (IMAGE COPY 5)

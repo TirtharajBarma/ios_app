@@ -98,6 +98,9 @@ export type {
   MenuActionAttributes,
 } from "./NativeLiquidMenu";
 
+export { default as KeyboardDoneToolbar } from "./KeyboardDoneToolbar";
+export type { KeyboardDoneToolbarProps } from "./KeyboardDoneToolbar";
+
 export { ProfileAvatar } from "./ProfileAvatar";
 
 export { default as LiquidGlassSegmentedControl } from "./LiquidGlassSegmentedControl";

@@ -4,7 +4,6 @@ import {
   StyleSheet,
   Modal,
   TouchableOpacity,
-  Pressable,
   TextInput,
   ScrollView,
   Switch,
@@ -20,13 +19,11 @@ import {
   Calendar as CalendarIcon,
   Wallet,
   CreditCard,
-  Banknote,
   ArrowRight,
   Users,
   Tag,
   ChevronDown,
   Check,
-  HandCoins,
   AlertCircle,
   Plus,
   Zap,
@@ -46,7 +43,14 @@ import {
   Folder,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
-import { AppText, NativeLiquidMenu } from '@/components/ui';
+import { GlassView, isGlassEffectAPIAvailable } from 'expo-glass-effect';
+import {
+  AppText,
+  KeyboardDoneToolbar,
+  LiquidGlassSegmentedControl,
+  NativeLiquidMenu,
+  SwipeDownSheet,
+} from '@/components/ui';
 import type { MenuAction } from '@/components/ui';
 import { useExpenseStore, getUserCategories, monthKeyOf, DEFAULT_INCOME_CATEGORIES } from '@/store/useExpenseStore';
 import { parseAmountInput } from '@/utils/amount';
@@ -1414,8 +1418,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
       onRequestClose={onClose}
     >
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : 0}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 48 : 0}
         style={[styles.container, { paddingTop: androidTopPadding }]}
       >
         {/* iOS Drag Handle */}
@@ -1481,90 +1485,40 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
               </View>
             </View>
           ) : (
-            <View style={styles.typeSegment}>
-              <TouchableOpacity
-                style={[styles.typeBtn, tabMode === 'expense' && styles.typeBtnActive]}
-                onPress={() => { Haptics.selectionAsync().catch(() => {}); setTabMode('expense'); }}
-              >
-                <AppText style={[styles.typeBtnText, tabMode === 'expense' && styles.typeBtnTextActive]}>
-                  Expense
-                </AppText>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.typeBtn, tabMode === 'income' && styles.typeBtnActive]}
-                onPress={() => {
-                  Haptics.selectionAsync().catch(() => {});
-                  setTabMode('income');
-                  if (!selectedCategoryId || !INCOME_CATEGORIES.some((c) => c.id === selectedCategoryId)) {
-                    setSelectedCategoryId('cat_salary');
-                  }
-                }}
-              >
-                <AppText style={[styles.typeBtnText, tabMode === 'income' && styles.typeBtnTextActive]}>
-                  Income
-                </AppText>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.typeBtn, tabMode === 'transfer' && styles.typeBtnActive]}
-                onPress={() => { Haptics.selectionAsync().catch(() => {}); setTabMode('transfer'); }}
-              >
-                <AppText style={[styles.typeBtnText, tabMode === 'transfer' && styles.typeBtnTextActive]}>
-                  Transfer
-                </AppText>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.typeBtn, tabMode === 'debt' && styles.typeBtnActive]}
-                onPress={() => { Haptics.selectionAsync().catch(() => {}); setTabMode('debt'); }}
-              >
-                <AppText style={[styles.typeBtnText, tabMode === 'debt' && styles.typeBtnTextActive]}>
-                  Debt
-                </AppText>
-              </TouchableOpacity>
-            </View>
+            <LiquidGlassSegmentedControl<TabMode>
+              values={['expense', 'income', 'transfer', 'debt']}
+              labels={{
+                expense: 'Expense',
+                income: 'Income',
+                transfer: 'Transfer',
+                debt: 'Debt',
+              }}
+              selectedValue={tabMode}
+              onValueChange={(nextMode) => {
+                setTabMode(nextMode);
+                if (
+                  nextMode === 'income' &&
+                  (!selectedCategoryId || !INCOME_CATEGORIES.some((c) => c.id === selectedCategoryId))
+                ) {
+                  setSelectedCategoryId('cat_salary');
+                }
+              }}
+              style={{ marginBottom: 14 }}
+            />
           )}
 
           {/* DEBT SUB-SEGMENT (50-50: Lend vs Borrow) */}
           {tabMode === 'debt' && (
-            <View style={styles.debtSegment}>
-              <TouchableOpacity
-                style={[
-                  styles.debtSubBtn,
-                  debtType === 'lend' && styles.debtSubBtnActive,
-                ]}
-                onPress={() => setDebtType('lend')}
-              >
-                <HandCoins size={14} color={debtType === 'lend' ? '#0D0E12' : '#A0A5B5'} strokeWidth={1.75} />
-                <AppText
-                  style={[
-                    styles.debtSubBtnText,
-                    debtType === 'lend' && styles.debtSubBtnTextActive,
-                  ]}
-                >
-                  I lent (they owe)
-                </AppText>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.debtSubBtn,
-                  debtType === 'borrow' && styles.debtSubBtnActive,
-                ]}
-                onPress={() => setDebtType('borrow')}
-              >
-                <Banknote size={14} color={debtType === 'borrow' ? '#0D0E12' : '#A0A5B5'} strokeWidth={1.75} />
-                <AppText
-                  style={[
-                    styles.debtSubBtnText,
-                    debtType === 'borrow' && styles.debtSubBtnTextActive,
-                  ]}
-                >
-                  I borrowed (I owe)
-                </AppText>
-              </TouchableOpacity>
-            </View>
+            <LiquidGlassSegmentedControl<DebtType>
+              values={['lend', 'borrow']}
+              labels={{
+                lend: 'I lent (they owe)',
+                borrow: 'I borrowed (I owe)',
+              }}
+              selectedValue={debtType}
+              onValueChange={setDebtType}
+              style={{ marginBottom: 14 }}
+            />
           )}
 
           {/* QUICK-SELECT FREQUENT EXPENSES (Only shown when user has saved presets) */}
@@ -1725,6 +1679,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                 placeholder="0"
                 placeholderTextColor="rgba(255, 255, 255, 0.25)"
                 keyboardType="decimal-pad"
+                inputAccessoryViewID="add-tx-numeric-done"
                 value={amount}
                 onChangeText={handleAmountChange}
                 autoFocus={false}
@@ -2231,6 +2186,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                                 placeholder="0"
                                 placeholderTextColor="#5E6272"
                                 keyboardType="numeric"
+                                inputAccessoryViewID="add-tx-numeric-done"
                                 onChangeText={(t) => {
                                   setGoalFundAllocations((prev) => ({
                                     ...prev,
@@ -2354,6 +2310,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                         placeholder="0"
                         placeholderTextColor="#555866"
                         keyboardType="decimal-pad"
+                        inputAccessoryViewID="add-tx-numeric-done"
                         value={yourShare}
                         onChangeText={setYourShare}
                         onFocus={() => handleInputFocus(480)}
@@ -2395,6 +2352,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                           placeholder="0"
                           placeholderTextColor="#555866"
                           keyboardType="decimal-pad"
+                          inputAccessoryViewID="add-tx-numeric-done"
                           value={friend.amount}
                           onChangeText={(t) => {
                             const nextFriends = splitFriends.map((f) => f.id === friend.id ? { ...f, amount: t } : f);
@@ -2556,8 +2514,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                                 placeholder="0"
                                 placeholderTextColor="#555866"
                                 keyboardType="decimal-pad"
-                                returnKeyType="done"
-                                onSubmitEditing={Keyboard.dismiss}
+                                inputAccessoryViewID="add-tx-numeric-done"
                                 value={allocatedVal}
                                 onFocus={() => {
                                   handleInputFocus(220);
@@ -2733,111 +2690,130 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
           {/* Bottom Action Save Button */}
           <TouchableOpacity
-            style={[styles.saveBtn, { backgroundColor: modeThemeColor }]}
+            style={
+              Platform.OS === 'ios' && isGlassEffectAPIAvailable()
+                ? { borderRadius: 16, overflow: 'hidden', marginTop: 8 }
+                : [styles.saveBtn, { backgroundColor: modeThemeColor }]
+            }
             onPress={handleSave}
             activeOpacity={0.85}
           >
-            <AppText style={styles.saveBtnText}>
-              {isVaultTx
-                ? isVaultDepositTx
-                  ? 'Update Goal Deposit'
-                  : 'Update Goal Withdrawal'
-                : tabMode === 'expense'
-                ? 'Save Expense'
-                : tabMode === 'income'
-                ? 'Save Income'
-                : tabMode === 'transfer'
-                ? 'Execute Transfer'
-                : 'Record Debt'}
-            </AppText>
+            {Platform.OS === 'ios' && isGlassEffectAPIAvailable() ? (
+              <GlassView
+                style={[styles.saveBtn, { backgroundColor: 'transparent', marginTop: 0, overflow: 'hidden' }]}
+                isInteractive={true}
+                glassEffectStyle="regular"
+                colorScheme="dark"
+                tintColor={modeThemeColor}
+              >
+                <AppText style={styles.saveBtnText}>
+                  {isVaultTx
+                    ? isVaultDepositTx
+                      ? 'Update Goal Deposit'
+                      : 'Update Goal Withdrawal'
+                    : tabMode === 'expense'
+                    ? 'Save Expense'
+                    : tabMode === 'income'
+                    ? 'Save Income'
+                    : tabMode === 'transfer'
+                    ? 'Execute Transfer'
+                    : 'Record Debt'}
+                </AppText>
+              </GlassView>
+            ) : (
+              <AppText style={styles.saveBtnText}>
+                {isVaultTx
+                  ? isVaultDepositTx
+                    ? 'Update Goal Deposit'
+                    : 'Update Goal Withdrawal'
+                  : tabMode === 'expense'
+                  ? 'Save Expense'
+                  : tabMode === 'income'
+                  ? 'Save Income'
+                  : tabMode === 'transfer'
+                  ? 'Execute Transfer'
+                  : 'Record Debt'}
+              </AppText>
+            )}
           </TouchableOpacity>
         </ScrollView>
 
-        {/* CREATE QUICK PRESET MODAL */}
-        <Modal
+        {/* CREATE QUICK PRESET SHEET */}
+        <SwipeDownSheet
           visible={showAddPresetModal}
-          transparent
-          statusBarTranslucent={true}
-          animationType="fade"
-          onRequestClose={() => setShowAddPresetModal(false)}
+          onClose={() => setShowAddPresetModal(false)}
+          fitToContents
+          containerStyle={{ backgroundColor: '#171920', paddingTop: 28, paddingBottom: 24, paddingHorizontal: 20 }}
         >
-          <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-            style={styles.modalBackdrop}
-          >
-            <Pressable
-              style={StyleSheet.absoluteFill}
-              onPress={() => setShowAddPresetModal(false)}
-            />
-            <View style={styles.presetModalCard}>
-              <View style={styles.presetModalHeader}>
-                <AppText style={styles.presetModalTitle}>New quick preset</AppText>
-                <TouchableOpacity onPress={() => setShowAddPresetModal(false)}>
-                  <X size={18} color="#A0A5B5" />
-                </TouchableOpacity>
-              </View>
-
-              <AppText style={styles.modalFieldLabel}>Preset label</AppText>
-              <TextInput
-                style={styles.textInput}
-                placeholder="e.g. Metro, Coffee, Groceries"
-                placeholderTextColor="#555866"
-                value={newPresetLabel}
-                onChangeText={setNewPresetLabel}
-              />
-
-              <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
-                <View style={{ flex: 1 }}>
-                  <AppText style={styles.modalFieldLabel}>Icon</AppText>
-                  <TextInput
-                    style={styles.textInput}
-                    placeholder="☕"
-                    placeholderTextColor="#555866"
-                    value={newPresetEmoji}
-                    onChangeText={setNewPresetEmoji}
-                  />
-                </View>
-                <View style={{ flex: 2 }}>
-                  <AppText style={styles.modalFieldLabel}>Amount ({sym})</AppText>
-                  <TextInput
-                    style={[styles.textInput, { fontVariant: ['tabular-nums'] }]}
-                    placeholder="120"
-                    placeholderTextColor="#555866"
-                    keyboardType="decimal-pad"
-                    value={newPresetAmount}
-                    onChangeText={setNewPresetAmount}
-                  />
-                </View>
-              </View>
-
-              <AppText style={[styles.modalFieldLabel, { marginTop: 12 }]}>Category</AppText>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginVertical: 6 }}>
-                {getUserCategories(categories).map((c) => (
-                  <TouchableOpacity
-                    key={c.id}
-                    onPress={() => setNewPresetCatId(c.id)}
-                    style={[
-                      styles.modalCatChip,
-                      newPresetCatId === c.id && { borderColor: c.color, backgroundColor: `${c.color}25` },
-                    ]}
-                  >
-                    <AppText style={{ color: '#EDEDED', fontSize: 12, fontWeight: '500' }}>
-                      {c.name}
-                    </AppText>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-
-              <TouchableOpacity
-                style={styles.presetModalSaveBtn}
-                activeOpacity={0.85}
-                onPress={handleCreatePreset}
-              >
-                <AppText style={styles.presetModalSaveBtnText}>Save preset</AppText>
+          <View>
+            <View style={styles.presetModalHeader}>
+              <AppText style={styles.presetModalTitle}>New quick preset</AppText>
+              <TouchableOpacity onPress={() => setShowAddPresetModal(false)}>
+                <X size={18} color="#A0A5B5" />
               </TouchableOpacity>
             </View>
-          </KeyboardAvoidingView>
-        </Modal>
+
+            <AppText style={styles.modalFieldLabel}>Preset label</AppText>
+            <TextInput
+              style={styles.textInput}
+              placeholder="e.g. Metro, Coffee, Groceries"
+              placeholderTextColor="#555866"
+              value={newPresetLabel}
+              onChangeText={setNewPresetLabel}
+            />
+
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+              <View style={{ flex: 1 }}>
+                <AppText style={styles.modalFieldLabel}>Icon</AppText>
+                <TextInput
+                  style={styles.textInput}
+                  placeholder="☕"
+                  placeholderTextColor="#555866"
+                  value={newPresetEmoji}
+                  onChangeText={setNewPresetEmoji}
+                />
+              </View>
+              <View style={{ flex: 2 }}>
+                <AppText style={styles.modalFieldLabel}>Amount ({sym})</AppText>
+                <TextInput
+                  style={[styles.textInput, { fontVariant: ['tabular-nums'] }]}
+                  placeholder="120"
+                  placeholderTextColor="#555866"
+                  keyboardType="decimal-pad"
+                  inputAccessoryViewID="add-tx-numeric-done"
+                  value={newPresetAmount}
+                  onChangeText={setNewPresetAmount}
+                />
+              </View>
+            </View>
+
+            <AppText style={[styles.modalFieldLabel, { marginTop: 12 }]}>Category</AppText>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginVertical: 6 }}>
+              {getUserCategories(categories).map((c) => (
+                <TouchableOpacity
+                  key={c.id}
+                  onPress={() => setNewPresetCatId(c.id)}
+                  style={[
+                    styles.modalCatChip,
+                    newPresetCatId === c.id && { borderColor: c.color, backgroundColor: `${c.color}25` },
+                  ]}
+                >
+                  <AppText style={{ color: '#EDEDED', fontSize: 12, fontWeight: '500' }}>
+                    {c.name}
+                  </AppText>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+
+            <TouchableOpacity
+              style={styles.presetModalSaveBtn}
+              activeOpacity={0.85}
+              onPress={handleCreatePreset}
+            >
+              <AppText style={styles.presetModalSaveBtnText}>Save preset</AppText>
+            </TouchableOpacity>
+          </View>
+        </SwipeDownSheet>
 
         {/* Transaction Date Picker Modal */}
         <DatePickerModal
@@ -2864,378 +2840,311 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
           onClose={() => setShowAddAccountModal(false)}
         />
 
-        {/* Inline Create Goal Sheet Modal */}
-        <Modal
+        {/* Inline Create Goal Sheet */}
+        <SwipeDownSheet
           visible={showNewGoalSheet}
-          transparent
-          statusBarTranslucent={true}
-          animationType="slide"
-          onRequestClose={() => setShowNewGoalSheet(false)}
+          onClose={() => setShowNewGoalSheet(false)}
+          fitToContents
+          containerStyle={{ backgroundColor: '#171920', paddingTop: 28, paddingBottom: 24, paddingHorizontal: 20 }}
         >
-          <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-            style={{ flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.75)', justifyContent: 'flex-end' }}
-          >
-            <TouchableOpacity
-              style={StyleSheet.absoluteFill}
-              activeOpacity={1}
-              onPress={() => setShowNewGoalSheet(false)}
-            />
+          <View>
             <View
               style={{
-                backgroundColor: '#171920',
-                borderTopLeftRadius: 22,
-                borderTopRightRadius: 22,
-                padding: 20,
-                paddingBottom: Platform.OS === 'ios' ? 36 : 24,
-                borderTopWidth: 1,
-                borderTopColor: 'rgba(255, 255, 255, 0.08)',
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: 16,
               }}
             >
-              <View
+              <AppText style={{ color: '#EDEDED', fontSize: 17, fontWeight: '600' }}>
+                Create savings goal
+              </AppText>
+              <TouchableOpacity
+                onPress={() => setShowNewGoalSheet(false)}
                 style={{
-                  width: 36,
-                  height: 4,
-                  borderRadius: 2,
-                  backgroundColor: 'rgba(255, 255, 255, 0.18)',
-                  alignSelf: 'center',
-                  marginBottom: 16,
-                }}
-              />
-              <View
-                style={{
-                  flexDirection: 'row',
+                  width: 30,
+                  height: 30,
+                  borderRadius: 15,
+                  backgroundColor: '#20232C',
                   alignItems: 'center',
-                  justifyContent: 'space-between',
-                  marginBottom: 16,
+                  justifyContent: 'center',
                 }}
               >
-                <AppText style={{ color: '#EDEDED', fontSize: 17, fontWeight: '600' }}>
-                  Create savings goal
-                </AppText>
-                <TouchableOpacity
-                  onPress={() => setShowNewGoalSheet(false)}
-                  style={{
-                    width: 30,
-                    height: 30,
-                    borderRadius: 15,
-                    backgroundColor: '#20232C',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <X size={16} color="#8E919D" />
-                </TouchableOpacity>
-              </View>
+                <X size={16} color="#8E919D" />
+              </TouchableOpacity>
+            </View>
 
-              <View style={{ marginBottom: 14, gap: 6 }}>
+            <View style={{ marginBottom: 14, gap: 6 }}>
+              <AppText style={styles.inlineSheetFieldLabel}>
+                Goal name
+              </AppText>
+              <TextInput
+                style={styles.inlineSheetInput}
+                placeholder="e.g. Emergency Fund, Goa Trip, MacBook"
+                placeholderTextColor="#555866"
+                value={inlineGoalName}
+                onChangeText={setInlineGoalName}
+              />
+            </View>
+
+            <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
+              <View style={{ flex: 1, gap: 6 }}>
                 <AppText style={styles.inlineSheetFieldLabel}>
-                  Goal name
+                  Target ({sym})
                 </AppText>
                 <TextInput
                   style={styles.inlineSheetInput}
-                  placeholder="e.g. Emergency Fund, Goa Trip, MacBook"
+                  placeholder="50000"
                   placeholderTextColor="#555866"
-                  value={inlineGoalName}
-                  onChangeText={setInlineGoalName}
+                  keyboardType="decimal-pad"
+                  inputAccessoryViewID="add-tx-numeric-done"
+                  value={inlineGoalTarget}
+                  onChangeText={setInlineGoalTarget}
                 />
               </View>
 
-              <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
-                <View style={{ flex: 1, gap: 6 }}>
-                  <AppText style={styles.inlineSheetFieldLabel}>
-                    Target ({sym})
-                  </AppText>
-                  <TextInput
-                    style={styles.inlineSheetInput}
-                    placeholder="50000"
-                    placeholderTextColor="#555866"
-                    keyboardType="decimal-pad"
-                    value={inlineGoalTarget}
-                    onChangeText={setInlineGoalTarget}
-                  />
-                </View>
-
-                <View style={{ flex: 1, gap: 6 }}>
-                  <AppText style={styles.inlineSheetFieldLabel}>
-                    Monthly ({sym})
-                  </AppText>
-                  <TextInput
-                    style={styles.inlineSheetInput}
-                    placeholder="Optional (e.g. 3000)"
-                    placeholderTextColor="#555866"
-                    keyboardType="decimal-pad"
-                    value={inlineGoalMonthlyTarget}
-                    onChangeText={setInlineGoalMonthlyTarget}
-                  />
-                </View>
-              </View>
-
-              <TouchableOpacity
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 8,
-                  backgroundColor: expenseColors.accentPeach,
-                  paddingVertical: 14,
-                  borderRadius: 14,
-                }}
-                onPress={() => {
-                  const target = parseFloat(inlineGoalTarget);
-                  if (!inlineGoalName.trim() || isNaN(target) || target <= 0) {
-                    Alert.alert('Invalid Goal', 'Please enter a goal name and target amount.');
-                    return;
-                  }
-                  const monthlyVal = parseFloat(inlineGoalMonthlyTarget);
-                  addSavingsVault({
-                    name: inlineGoalName.trim(),
-                    emoji: inlineGoalEmoji,
-                    targetAmount: target,
-                    monthlyTarget: !isNaN(monthlyVal) && monthlyVal > 0 ? monthlyVal : undefined,
-                    color: inlineGoalColor,
-                  });
-                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-                  setShowNewGoalSheet(false);
-                  setInlineGoalName('');
-                  setInlineGoalTarget('');
-                  setInlineGoalMonthlyTarget('');
-                }}
-                activeOpacity={0.85}
-              >
-                <AppText style={{ color: '#101114', fontSize: 15, fontWeight: '600' }}>
-                  Save goal
+              <View style={{ flex: 1, gap: 6 }}>
+                <AppText style={styles.inlineSheetFieldLabel}>
+                  Monthly ({sym})
                 </AppText>
-              </TouchableOpacity>
+                <TextInput
+                  style={styles.inlineSheetInput}
+                  placeholder="Optional (e.g. 3000)"
+                  placeholderTextColor="#555866"
+                  keyboardType="decimal-pad"
+                  inputAccessoryViewID="add-tx-numeric-done"
+                  value={inlineGoalMonthlyTarget}
+                  onChangeText={setInlineGoalMonthlyTarget}
+                />
+              </View>
             </View>
-          </KeyboardAvoidingView>
-        </Modal>
 
-        {/* Inline Create Event Folder Sheet Modal */}
-        <Modal
-          visible={showNewFolderModal}
-          transparent
-          statusBarTranslucent={true}
-          animationType="slide"
-          onRequestClose={() => setShowNewFolderModal(false)}
-        >
-          <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-            style={{ flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.75)', justifyContent: 'flex-end' }}
-          >
             <TouchableOpacity
-              style={StyleSheet.absoluteFill}
-              activeOpacity={1}
-              onPress={() => setShowNewFolderModal(false)}
-            />
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                backgroundColor: expenseColors.accentPeach,
+                paddingVertical: 14,
+                borderRadius: 14,
+              }}
+              onPress={() => {
+                const target = parseFloat(inlineGoalTarget);
+                if (!inlineGoalName.trim() || isNaN(target) || target <= 0) {
+                  Alert.alert('Invalid Goal', 'Please enter a goal name and target amount.');
+                  return;
+                }
+                const monthlyVal = parseFloat(inlineGoalMonthlyTarget);
+                addSavingsVault({
+                  name: inlineGoalName.trim(),
+                  emoji: inlineGoalEmoji,
+                  targetAmount: target,
+                  monthlyTarget: !isNaN(monthlyVal) && monthlyVal > 0 ? monthlyVal : undefined,
+                  color: inlineGoalColor,
+                });
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+                setShowNewGoalSheet(false);
+                setInlineGoalName('');
+                setInlineGoalTarget('');
+                setInlineGoalMonthlyTarget('');
+              }}
+              activeOpacity={0.85}
+            >
+              <AppText style={{ color: '#101114', fontSize: 15, fontWeight: '600' }}>
+                Save goal
+              </AppText>
+            </TouchableOpacity>
+          </View>
+        </SwipeDownSheet>
+
+        {/* Inline Create Event Folder Sheet */}
+        <SwipeDownSheet
+          visible={showNewFolderModal}
+          onClose={() => setShowNewFolderModal(false)}
+          fitToContents
+          containerStyle={{ backgroundColor: '#171920', paddingTop: 28, paddingBottom: 24, paddingHorizontal: 20 }}
+        >
+          <View>
             <View
               style={{
-                backgroundColor: '#171920',
-                borderTopLeftRadius: 22,
-                borderTopRightRadius: 22,
-                padding: 20,
-                paddingBottom: Platform.OS === 'ios' ? 36 : 24,
-                borderTopWidth: 1,
-                borderTopColor: 'rgba(255, 255, 255, 0.08)',
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: 16,
               }}
             >
-              <View
-                style={{
-                  width: 36,
-                  height: 4,
-                  borderRadius: 2,
-                  backgroundColor: 'rgba(255, 255, 255, 0.18)',
-                  alignSelf: 'center',
-                  marginBottom: 16,
-                }}
-              />
-              <View
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  marginBottom: 16,
-                }}
-              >
-                <AppText style={{ color: '#EDEDED', fontSize: 17, fontWeight: '600' }}>
-                  Create event or trip folder
-                </AppText>
-                <TouchableOpacity
-                  onPress={() => setShowNewFolderModal(false)}
-                  style={{
-                    width: 30,
-                    height: 30,
-                    borderRadius: 15,
-                    backgroundColor: '#20232C',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <X size={16} color="#8E919D" />
-                </TouchableOpacity>
-              </View>
-
-              <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
-                <View style={{ width: 68, gap: 6 }}>
-                  <AppText style={styles.inlineSheetFieldLabel}>
-                    Icon
-                  </AppText>
-                  <TextInput
-                    style={{
-                      backgroundColor: '#20232C',
-                      borderRadius: 12,
-                      paddingHorizontal: 10,
-                      height: 44,
-                      color: '#EDEDED',
-                      fontSize: 18,
-                      textAlign: 'center',
-                      borderWidth: 1,
-                      borderColor: 'rgba(255, 255, 255, 0.07)',
-                    }}
-                    value={newFolderEmoji}
-                    onChangeText={setNewFolderEmoji}
-                  />
-                </View>
-                <View style={{ flex: 1, gap: 6 }}>
-                  <AppText style={styles.inlineSheetFieldLabel}>
-                    Folder or trip name
-                  </AppText>
-                  <TextInput
-                    style={styles.inlineSheetInput}
-                    placeholder="e.g. Goa Trip, Birthday, Hackathon"
-                    placeholderTextColor="#555866"
-                    value={newFolderName}
-                    onChangeText={setNewFolderName}
-                  />
-                </View>
-              </View>
-
+              <AppText style={{ color: '#EDEDED', fontSize: 17, fontWeight: '600' }}>
+                Create event or trip folder
+              </AppText>
               <TouchableOpacity
+                onPress={() => setShowNewFolderModal(false)}
                 style={{
-                  flexDirection: 'row',
+                  width: 30,
+                  height: 30,
+                  borderRadius: 15,
+                  backgroundColor: '#20232C',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  gap: 8,
-                  backgroundColor: expenseColors.accentPeach,
-                  paddingVertical: 14,
-                  borderRadius: 14,
                 }}
-                onPress={() => {
-                  if (!newFolderName.trim()) {
-                    Alert.alert('Invalid Folder', 'Please enter a folder name.');
-                    return;
-                  }
-                  const folder = addEventFolder({ name: newFolderName.trim(), emoji: newFolderEmoji.trim() || '📁' });
-                  setSelectedFolderId(folder.id);
-                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-                  setShowNewFolderModal(false);
-                  setNewFolderName('');
-                  setNewFolderEmoji('🌴');
-                }}
-                activeOpacity={0.85}
               >
-                <Folder size={15} color="#101114" strokeWidth={1.75} />
-                <AppText style={{ color: '#101114', fontSize: 15, fontWeight: '600' }}>
-                  Create folder
-                </AppText>
+                <X size={16} color="#8E919D" />
               </TouchableOpacity>
             </View>
-          </KeyboardAvoidingView>
-        </Modal>
 
-        {/* ── SPLIT MODE EXPLANATION MODAL (Apple HIG Frosted Sheet) ── */}
-        <Modal
-          visible={Boolean(splitExplanationModal?.visible)}
-          transparent
-          statusBarTranslucent={true}
-          animationType="fade"
-          onRequestClose={() => setSplitExplanationModal(null)}
-        >
-          <View style={styles.explanationOverlay}>
+            <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
+              <View style={{ width: 68, gap: 6 }}>
+                <AppText style={styles.inlineSheetFieldLabel}>
+                  Icon
+                </AppText>
+                <TextInput
+                  style={{
+                    backgroundColor: '#20232C',
+                    borderRadius: 12,
+                    paddingHorizontal: 10,
+                    height: 44,
+                    color: '#EDEDED',
+                    fontSize: 18,
+                    textAlign: 'center',
+                    borderWidth: 1,
+                    borderColor: 'rgba(255, 255, 255, 0.07)',
+                  }}
+                  value={newFolderEmoji}
+                  onChangeText={setNewFolderEmoji}
+                />
+              </View>
+              <View style={{ flex: 1, gap: 6 }}>
+                <AppText style={styles.inlineSheetFieldLabel}>
+                  Folder or trip name
+                </AppText>
+                <TextInput
+                  style={styles.inlineSheetInput}
+                  placeholder="e.g. Goa Trip, Birthday, Hackathon"
+                  placeholderTextColor="#555866"
+                  value={newFolderName}
+                  onChangeText={setNewFolderName}
+                />
+              </View>
+            </View>
+
             <TouchableOpacity
-              style={StyleSheet.absoluteFill}
-              activeOpacity={1}
-              onPress={() => setSplitExplanationModal(null)}
-            />
-            <View style={styles.explanationSheet}>
-              <View style={styles.explanationHeader}>
-                <View
-                  style={[
-                    styles.explanationIconWrap,
-                    splitExplanationModal?.mode === 'all_equal'
-                      ? { backgroundColor: 'rgba(248, 177, 149, 0.14)' }
-                      : splitExplanationModal?.mode === 'they_owe'
-                      ? { backgroundColor: 'rgba(169, 223, 191, 0.14)' }
-                      : { backgroundColor: 'rgba(157, 198, 235, 0.14)' },
-                  ]}
-                >
-                  {splitExplanationModal?.mode === 'all_equal' ? (
-                    <Zap size={18} color={expenseColors.accentPeach} strokeWidth={1.75} />
-                  ) : splitExplanationModal?.mode === 'they_owe' ? (
-                    <Users size={18} color="#A9DFBF" strokeWidth={1.75} />
-                  ) : (
-                    <RefreshCw size={18} color="#9DC6EB" strokeWidth={1.75} />
-                  )}
-                </View>
-                <View style={{ flex: 1 }}>
-                  <AppText style={styles.explanationTitle}>
-                    {splitExplanationModal?.mode === 'all_equal'
-                      ? 'All equal split'
-                      : splitExplanationModal?.mode === 'they_owe'
-                      ? 'They owe all'
-                      : 'Auto-balance'}
-                  </AppText>
-                  <AppText style={styles.explanationTagline}>
-                    {splitExplanationModal?.mode === 'all_equal'
-                      ? 'Lossless integer remainder division'
-                      : splitExplanationModal?.mode === 'they_owe'
-                      ? 'You paid full · 100% friend share'
-                      : 'Live itemized remainder calculation'}
-                  </AppText>
-                </View>
-                <TouchableOpacity
-                  style={styles.explanationCloseBtn}
-                  onPress={() => setSplitExplanationModal(null)}
-                >
-                  <X size={16} color="#8E919D" />
-                </TouchableOpacity>
-              </View>
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                backgroundColor: expenseColors.accentPeach,
+                paddingVertical: 14,
+                borderRadius: 14,
+              }}
+              onPress={() => {
+                if (!newFolderName.trim()) {
+                  Alert.alert('Invalid Folder', 'Please enter a folder name.');
+                  return;
+                }
+                const folder = addEventFolder({ name: newFolderName.trim(), emoji: newFolderEmoji.trim() || '📁' });
+                setSelectedFolderId(folder.id);
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+                setShowNewFolderModal(false);
+                setNewFolderName('');
+                setNewFolderEmoji('🌴');
+              }}
+              activeOpacity={0.85}
+            >
+              <Folder size={15} color="#101114" strokeWidth={1.75} />
+              <AppText style={{ color: '#101114', fontSize: 15, fontWeight: '600' }}>
+                Create folder
+              </AppText>
+            </TouchableOpacity>
+          </View>
+        </SwipeDownSheet>
 
-              {/* Explanation Body */}
-              <View style={styles.explanationCard}>
-                <AppText style={styles.explanationText}>
-                  {splitExplanationModal?.mode === 'all_equal'
-                    ? 'Divides the total bill equally among everyone including you. Odd remainder units are distributed losslessly so no amount is lost in fractions.'
+        {/* ── SPLIT MODE EXPLANATION SHEET (Apple Native Liquid Glass) ── */}
+        <SwipeDownSheet
+          visible={Boolean(splitExplanationModal?.visible)}
+          onClose={() => setSplitExplanationModal(null)}
+          fitToContents
+          containerStyle={{ backgroundColor: '#161820', paddingTop: 28, paddingBottom: 24, paddingHorizontal: 20 }}
+        >
+          <View>
+            <View style={styles.explanationHeader}>
+              <View
+                style={[
+                  styles.explanationIconWrap,
+                  splitExplanationModal?.mode === 'all_equal'
+                    ? { backgroundColor: 'rgba(248, 177, 149, 0.14)' }
                     : splitExplanationModal?.mode === 'they_owe'
-                    ? 'Sets your personal share to zero and divides 100% of the bill equally among your friends.'
-                    : 'Calculates your share automatically as Total minus Friends\' Shares as you enter individual items.'}
-                </AppText>
-
-                <View style={styles.explanationExampleBox}>
-                  <AppText style={styles.explanationExampleTitle}>Example formula</AppText>
-                  <AppText style={styles.explanationExampleMath}>
-                    {splitExplanationModal?.mode === 'all_equal'
-                      ? `${sym}3,000 ÷ 3 people = ${sym}1,000 each`
-                      : splitExplanationModal?.mode === 'they_owe'
-                      ? `You: ${sym}0 · Friends: 100% of bill`
-                      : `Your share = Total − Friends' shares`}
-                  </AppText>
-                </View>
-              </View>
-
-              <TouchableOpacity
-                style={styles.explanationDismissBtn}
-                onPress={() => {
-                  Haptics.selectionAsync().catch(() => {});
-                  setSplitExplanationModal(null);
-                }}
+                    ? { backgroundColor: 'rgba(169, 223, 191, 0.14)' }
+                    : { backgroundColor: 'rgba(157, 198, 235, 0.14)' },
+                ]}
               >
-                <AppText style={styles.explanationDismissText}>Got it</AppText>
+                {splitExplanationModal?.mode === 'all_equal' ? (
+                  <Zap size={18} color={expenseColors.accentPeach} strokeWidth={1.75} />
+                ) : splitExplanationModal?.mode === 'they_owe' ? (
+                  <Users size={18} color="#A9DFBF" strokeWidth={1.75} />
+                ) : (
+                  <RefreshCw size={18} color="#9DC6EB" strokeWidth={1.75} />
+                )}
+              </View>
+              <View style={{ flex: 1 }}>
+                <AppText style={styles.explanationTitle}>
+                  {splitExplanationModal?.mode === 'all_equal'
+                    ? 'All equal split'
+                    : splitExplanationModal?.mode === 'they_owe'
+                    ? 'They owe all'
+                    : 'Auto-balance'}
+                </AppText>
+                <AppText style={styles.explanationTagline}>
+                  {splitExplanationModal?.mode === 'all_equal'
+                    ? 'Lossless integer remainder division'
+                    : splitExplanationModal?.mode === 'they_owe'
+                    ? 'You paid full · 100% friend share'
+                    : 'Live itemized remainder calculation'}
+                </AppText>
+              </View>
+              <TouchableOpacity
+                style={styles.explanationCloseBtn}
+                onPress={() => setSplitExplanationModal(null)}
+              >
+                <X size={16} color="#8E919D" />
               </TouchableOpacity>
             </View>
+
+            {/* Explanation Body */}
+            <View style={styles.explanationCard}>
+              <AppText style={styles.explanationText}>
+                {splitExplanationModal?.mode === 'all_equal'
+                  ? 'Divides the total bill equally among everyone including you. Odd remainder units are distributed losslessly so no amount is lost in fractions.'
+                  : splitExplanationModal?.mode === 'they_owe'
+                  ? 'Sets your personal share to zero and divides 100% of the bill equally among your friends.'
+                  : 'Calculates your share automatically as Total minus Friends\' Shares as you enter individual items.'}
+              </AppText>
+
+              <View style={styles.explanationExampleBox}>
+                <AppText style={styles.explanationExampleTitle}>Example formula</AppText>
+                <AppText style={styles.explanationExampleMath}>
+                  {splitExplanationModal?.mode === 'all_equal'
+                    ? `${sym}3,000 ÷ 3 people = ${sym}1,000 each`
+                    : splitExplanationModal?.mode === 'they_owe'
+                    ? `You: ${sym}0 · Friends: 100% of bill`
+                    : `Your share = Total − Friends' shares`}
+                </AppText>
+              </View>
+            </View>
+
+            <TouchableOpacity
+              style={styles.explanationDismissBtn}
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => {});
+                setSplitExplanationModal(null);
+              }}
+            >
+              <AppText style={styles.explanationDismissText}>Got it</AppText>
+            </TouchableOpacity>
           </View>
-        </Modal>
+        </SwipeDownSheet>
       </KeyboardAvoidingView>
+      <KeyboardDoneToolbar nativeID="add-tx-numeric-done" />
     </Modal>
   );
 };

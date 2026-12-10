@@ -5,9 +5,7 @@ import {
   ScrollView,
   TouchableOpacity,
   TextInput,
-  Modal,
   Alert,
-  KeyboardAvoidingView,
   Platform,
   Animated,
   PanResponder,
@@ -90,7 +88,7 @@ import {
 import * as Haptics from 'expo-haptics';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
-import { AppText, ProfileAvatar } from '@/components/ui';
+import { AppText, ProfileAvatar, SwipeDownSheet } from '@/components/ui';
 import { useExpenseStore, isSystemCategory, getUserCategories } from '@/store/useExpenseStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useSettingsStore } from '@/store/useSettingsStore';
@@ -226,7 +224,7 @@ export const ExpenseSettings: React.FC = () => {
   const router = useRouter();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const { height: screenHeight, width: screenWidth } = useWindowDimensions();
+  const { width: screenWidth } = useWindowDimensions();
 
   const {
   monthlyBudget,
@@ -260,7 +258,7 @@ export const ExpenseSettings: React.FC = () => {
   }))
 );
 
-  const { userName, userEmail, userAvatarId, setCurrencyCode, shortcutSaved, autoTrackSmsEnabled } = useSettingsStore();
+  const { userName, userEmail, userAvatarId, setCurrencyCode, shortcutSaved } = useSettingsStore();
   const { convertAllCurrencies } = useSubscriptionStore();
   const updateInfo = useAppUpdateManager();
 
@@ -325,14 +323,6 @@ export const ExpenseSettings: React.FC = () => {
   const [isCurrencyModalVisible, setIsCurrencyModalVisible] = useState(false);
   const [currencySearch, setCurrencySearch] = useState('');
 
-  // ── Glitch-free Animated Values for Currency Modal ──
-  const currencyTranslateY = useRef(new Animated.Value(screenHeight)).current;
-  const currencyBackdropOpacity = useRef(new Animated.Value(0)).current;
-
-  // ── Glitch-free Animated Values for Category Modal ──
-  const categoryTranslateY = useRef(new Animated.Value(screenHeight)).current;
-  const categoryBackdropOpacity = useRef(new Animated.Value(0)).current;
-
   // Settings Cards Animated Values
   const animHeader = useRef(new Animated.Value(1)).current;
   const animCurrency = useRef(new Animated.Value(1)).current;
@@ -371,170 +361,39 @@ export const ExpenseSettings: React.FC = () => {
     );
   }, [currencySearch]);
 
-  // ── Glitch-free Currency Modal Open & Close ──
+  // ── Currency Sheet Open & Close ──
   const openCurrencyModal = useCallback(() => {
     Haptics.selectionAsync();
     setCurrencySearch('');
-    currencyTranslateY.setValue(screenHeight);
-    currencyBackdropOpacity.setValue(0);
     setIsCurrencyModalVisible(true);
-    Animated.parallel([
-      Animated.timing(currencyBackdropOpacity, {
-        toValue: 1,
-        duration: 200,
-        useNativeDriver: true,
-      }),
-      Animated.spring(currencyTranslateY, {
-        toValue: 0,
-        damping: 24,
-        stiffness: 220,
-        mass: 0.8,
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [currencyBackdropOpacity, currencyTranslateY, screenHeight]);
+  }, []);
 
   const closeCurrencyModal = useCallback(() => {
-    Animated.parallel([
-      Animated.timing(currencyBackdropOpacity, {
-        toValue: 0,
-        duration: 180,
-        useNativeDriver: true,
-      }),
-      Animated.timing(currencyTranslateY, {
-        toValue: screenHeight,
-        duration: 220,
-        useNativeDriver: true,
-      }),
-    ]).start(() => {
-      setIsCurrencyModalVisible(false);
-    });
-  }, [currencyBackdropOpacity, currencyTranslateY, screenHeight]);
+    Keyboard.dismiss();
+    setIsCurrencyModalVisible(false);
+  }, []);
 
-  // ── Swipe-down PanResponder for Currency Modal ──
-  const currencyPanResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponder: (_, gesture) => gesture.dy > 4,
-        onPanResponderMove: (_, gesture) => {
-          if (gesture.dy > 0) {
-            currencyTranslateY.setValue(gesture.dy);
-            const fade = Math.max(0, 1 - gesture.dy / 250);
-            currencyBackdropOpacity.setValue(fade);
-          }
-        },
-        onPanResponderRelease: (_, gesture) => {
-          if (gesture.dy > 70 || gesture.vy > 0.5) {
-            Haptics.selectionAsync();
-            closeCurrencyModal();
-          } else {
-            Animated.parallel([
-              Animated.spring(currencyTranslateY, {
-                toValue: 0,
-                bounciness: 4,
-                useNativeDriver: true,
-              }),
-              Animated.timing(currencyBackdropOpacity, {
-                toValue: 1,
-                duration: 150,
-                useNativeDriver: true,
-              }),
-            ]).start();
-          }
-        },
-      }),
-    [currencyBackdropOpacity, currencyTranslateY, closeCurrencyModal]
-  );
-
-  // ── Glitch-free Category Modal Open & Close ──
-  const openCategoryModal = useCallback(
-    (cat?: ExpenseCategory) => {
-      Haptics.selectionAsync();
-      if (cat) {
-        setEditingCategoryId(cat.id);
-        setCategoryName(cat.name);
-        setSelectedIcon(cat.iconName || 'Star');
-        setSelectedColor(cat.color || '#F8A888');
-      } else {
-        setEditingCategoryId(null);
-        setCategoryName('');
-        setSelectedIcon('Star');
-        setSelectedColor('#F8A888');
-      }
-      categoryTranslateY.setValue(screenHeight);
-      categoryBackdropOpacity.setValue(0);
-      setIsCategoryModalVisible(true);
-      Animated.parallel([
-        Animated.timing(categoryBackdropOpacity, {
-          toValue: 1,
-          duration: 200,
-          useNativeDriver: true,
-        }),
-        Animated.spring(categoryTranslateY, {
-          toValue: 0,
-          damping: 24,
-          stiffness: 220,
-          mass: 0.8,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    },
-    [categoryBackdropOpacity, categoryTranslateY, screenHeight]
-  );
+  // ── Category Sheet Open & Close ──
+  const openCategoryModal = useCallback((cat?: ExpenseCategory) => {
+    Haptics.selectionAsync();
+    if (cat) {
+      setEditingCategoryId(cat.id);
+      setCategoryName(cat.name);
+      setSelectedIcon(cat.iconName || 'Star');
+      setSelectedColor(cat.color || '#F8A888');
+    } else {
+      setEditingCategoryId(null);
+      setCategoryName('');
+      setSelectedIcon('Star');
+      setSelectedColor('#F8A888');
+    }
+    setIsCategoryModalVisible(true);
+  }, []);
 
   const closeCategoryModal = useCallback(() => {
-    Animated.parallel([
-      Animated.timing(categoryBackdropOpacity, {
-        toValue: 0,
-        duration: 180,
-        useNativeDriver: true,
-      }),
-      Animated.timing(categoryTranslateY, {
-        toValue: screenHeight,
-        duration: 220,
-        useNativeDriver: true,
-      }),
-    ]).start(() => {
-      setIsCategoryModalVisible(false);
-    });
-  }, [categoryBackdropOpacity, categoryTranslateY, screenHeight]);
-
-  // ── Swipe-down PanResponder for Category Modal ──
-  const categoryPanResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => false,
-        onMoveShouldSetPanResponder: (_, gesture) => gesture.dy > 6,
-        onPanResponderMove: (_, gesture) => {
-          if (gesture.dy > 0) {
-            categoryTranslateY.setValue(gesture.dy);
-            const fade = Math.max(0, 1 - gesture.dy / 250);
-            categoryBackdropOpacity.setValue(fade);
-          }
-        },
-        onPanResponderRelease: (_, gesture) => {
-          if (gesture.dy > 70 || gesture.vy > 0.5) {
-            Haptics.selectionAsync();
-            closeCategoryModal();
-          } else {
-            Animated.parallel([
-              Animated.spring(categoryTranslateY, {
-                toValue: 0,
-                bounciness: 4,
-                useNativeDriver: true,
-              }),
-              Animated.timing(categoryBackdropOpacity, {
-                toValue: 1,
-                duration: 150,
-                useNativeDriver: true,
-              }),
-            ]).start();
-          }
-        },
-      }),
-    [categoryBackdropOpacity, categoryTranslateY, closeCategoryModal]
-  );
+    Keyboard.dismiss();
+    setIsCategoryModalVisible(false);
+  }, []);
 
   const handleSelectCurrency = async (item: { code: string; symbol: string; name: string }) => {
     Haptics.selectionAsync();
@@ -949,22 +808,14 @@ export const ExpenseSettings: React.FC = () => {
           >
             <View style={styles.iconRowLeft}>
               <View style={styles.orangeIconCircle}>
-                {Platform.OS === 'ios' ? (
-                  <Mail size={16} color={expenseColors.accentPeach} />
-                ) : (
-                  <Smartphone size={16} color={expenseColors.accentPeach} />
-                )}
+                <Mail size={16} color={expenseColors.accentPeach} />
               </View>
               <View style={{ flex: 1 }}>
                 <AppText style={styles.groupedRowTitle}>
-                  {Platform.OS === 'ios' ? 'BANK & GMAIL SYNC' : 'AUTO TRACKING'}
+                  BANK & GMAIL SYNC
                 </AppText>
                 <AppText style={styles.settingSubValue} numberOfLines={1}>
-                  {Platform.OS === 'ios'
-                    ? 'Automatic bank alert email sync'
-                    : autoTrackSmsEnabled
-                    ? 'Active · Logging bank alerts'
-                    : 'Read SMS & bank notifications'}
+                  Automatic bank alert email sync
                 </AppText>
               </View>
             </View>
@@ -1112,78 +963,52 @@ export const ExpenseSettings: React.FC = () => {
       </ScrollView>
 
       {/* ══════════════════════════════════════════════
-          ADD / EDIT CATEGORY MODAL (GLITCH-FREE)
+          ADD / EDIT CATEGORY SHEET (NATIVE LIQUID GLASS)
       ══════════════════════════════════════════════ */}
-      <Modal
+      <SwipeDownSheet
         visible={isCategoryModalVisible}
-        transparent
-        statusBarTranslucent={true}
-        animationType="none"
-        onRequestClose={closeCategoryModal}
+        onClose={closeCategoryModal}
+        heightRatio={0.84}
+        surfaceTint="rgba(22, 24, 31, 0.92)"
+        containerStyle={{ backgroundColor: '#1A1D23', paddingTop: 30, paddingBottom: 0, paddingHorizontal: 18 }}
       >
-        <View style={styles.modalOverlay}>
-          <Animated.View
-            style={[
-              styles.modalBackdrop,
-              { opacity: categoryBackdropOpacity },
-            ]}
-          >
-            <TouchableOpacity
-              style={StyleSheet.absoluteFill}
-              activeOpacity={1}
-              onPress={closeCategoryModal}
-            />
-          </Animated.View>
+        <View style={{ flex: 1 }}>
+          <View style={[styles.dragHeaderArea, { paddingTop: 2, marginBottom: 12 }]}>
+            <View style={styles.modalHeaderRow}>
+              <TouchableOpacity
+                onPress={closeCategoryModal}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                style={styles.modalHeaderSideBtn}
+                activeOpacity={0.7}
+              >
+                <AppText style={styles.headerCancelText}>Cancel</AppText>
+              </TouchableOpacity>
 
-          <Animated.View
-            style={[
-              styles.modalSheet,
-              {
-                transform: [{ translateY: categoryTranslateY }],
-                maxHeight: '90%',
-                paddingBottom: 0,
-              },
-            ]}
-          >
-            {/* Gesture Handle Bar Area (Fixed at top of sheet with persistent Cancel / Title / Save) */}
-            <View {...categoryPanResponder.panHandlers} style={styles.dragHeaderArea}>
-              <View style={styles.sheetHandle} />
-              <View style={styles.modalHeaderRow}>
-                <TouchableOpacity
-                  onPress={closeCategoryModal}
-                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-                  style={styles.modalHeaderSideBtn}
-                  activeOpacity={0.7}
-                >
-                  <AppText style={styles.headerCancelText}>Cancel</AppText>
-                </TouchableOpacity>
+              <AppText style={styles.modalTitle}>
+                {editingCategoryId ? 'EDIT CATEGORY' : 'NEW CATEGORY'}
+              </AppText>
 
-                <AppText style={styles.modalTitle}>
-                  {editingCategoryId ? 'EDIT CATEGORY' : 'NEW CATEGORY'}
-                </AppText>
-
-                <TouchableOpacity
-                  onPress={handleSaveCategory}
-                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-                  style={[styles.modalHeaderSideBtn, styles.modalHeaderSaveBtn]}
-                  activeOpacity={0.7}
-                >
-                  <AppText style={styles.headerSaveText}>Save</AppText>
-                </TouchableOpacity>
-              </View>
+              <TouchableOpacity
+                onPress={handleSaveCategory}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                style={[styles.modalHeaderSideBtn, styles.modalHeaderSaveBtn]}
+                activeOpacity={0.7}
+              >
+                <AppText style={styles.headerSaveText}>Save</AppText>
+              </TouchableOpacity>
             </View>
+          </View>
 
-            <ScrollView
-              bounces={false}
-              keyboardShouldPersistTaps="handled"
-              keyboardDismissMode="on-drag"
-              showsVerticalScrollIndicator={false}
-              automaticallyAdjustKeyboardInsets={true}
-              style={{ backgroundColor: '#1A1D23' }}
-              contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 24) + 40, backgroundColor: '#1A1D23' }}
-            >
-              {/* Category Name Input */}
-              <View style={styles.inputContainer}>
+          <ScrollView
+            bounces={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
+            showsVerticalScrollIndicator={false}
+            automaticallyAdjustKeyboardInsets={true}
+            contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 24) + 32 }}
+          >
+            {/* Category Name Input */}
+            <View style={styles.inputContainer}>
               <TextInput
                 value={categoryName}
                 onChangeText={setCategoryName}
@@ -1278,153 +1103,125 @@ export const ExpenseSettings: React.FC = () => {
                 </AppText>
               </TouchableOpacity>
             )}
-            </ScrollView>
-          </Animated.View>
+          </ScrollView>
         </View>
-      </Modal>
+      </SwipeDownSheet>
 
       {/* ══════════════════════════════════════════════
-          CURRENCY PICKER MODAL (GLITCH-FREE SWIPE DOWN)
+          CURRENCY PICKER SHEET (NATIVE LIQUID GLASS)
       ══════════════════════════════════════════════ */}
-      <Modal
+      <SwipeDownSheet
         visible={isCurrencyModalVisible}
-        transparent
-        statusBarTranslucent={true}
-        animationType="none"
-        onRequestClose={closeCurrencyModal}
+        onClose={closeCurrencyModal}
+        heightRatio={0.78}
+        surfaceTint="rgba(22, 24, 31, 0.92)"
+        containerStyle={{ backgroundColor: '#1A1D23', paddingTop: 30, paddingBottom: 0, paddingHorizontal: 18 }}
       >
-        <View style={styles.modalOverlay}>
-          <Animated.View
-            style={[
-              styles.modalBackdrop,
-              { opacity: currencyBackdropOpacity },
-            ]}
-          >
-            <TouchableOpacity
-              style={StyleSheet.absoluteFill}
-              activeOpacity={1}
-              onPress={closeCurrencyModal}
+        <View style={{ flex: 1 }}>
+          <View style={[styles.dragHeaderArea, { paddingTop: 2, marginBottom: 8 }]}>
+            <AppText style={styles.modalTitle}>SELECT CURRENCY</AppText>
+            <AppText style={styles.dragHintSub}>Swipe down to dismiss</AppText>
+          </View>
+
+          {/* Search Input */}
+          <View style={styles.searchContainer}>
+            <Search size={16} color="#8E919D" />
+            <TextInput
+              value={currencySearch}
+              onChangeText={setCurrencySearch}
+              placeholder="Search currency..."
+              placeholderTextColor="#5A5E6D"
+              autoCapitalize="none"
+              autoCorrect={false}
+              style={styles.searchInput}
+              returnKeyType="done"
+              blurOnSubmit={true}
+              onSubmitEditing={() => Keyboard.dismiss()}
             />
-          </Animated.View>
+            {currencySearch.length > 0 && (
+              <TouchableOpacity
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  setCurrencySearch('');
+                }}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                style={{ padding: 4 }}
+              >
+                <X size={15} color="#8E919D" />
+              </TouchableOpacity>
+            )}
+          </View>
 
-          <Animated.View
-            style={[
-              styles.modalSheet,
-              {
-                transform: [{ translateY: currencyTranslateY }],
-                maxHeight: '82%',
-                paddingBottom: 0,
-              },
-            ]}
+          {/* Currencies List */}
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardDismissMode="interactive"
+            keyboardShouldPersistTaps="handled"
+            onScrollBeginDrag={() => Keyboard.dismiss()}
+            contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+            automaticallyAdjustKeyboardInsets={true}
           >
-            {/* Gesture Handle Bar Area (Swipe down anywhere here closes like iPhone) */}
-            <View {...currencyPanResponder.panHandlers} style={styles.dragHeaderArea}>
-              <View style={styles.sheetHandle} />
-              <AppText style={styles.modalTitle}>SELECT CURRENCY</AppText>
-              <AppText style={styles.dragHintSub}>Swipe down to dismiss</AppText>
-            </View>
+            {filteredCurrencies.map((item) => {
+              const isSelected = currencyCode === item.code;
+              const activeCode = currencyCode || 'INR';
+              const activeCurObj = CURRENCIES.find((c) => c.code === activeCode) || CURRENCIES[0];
+              const baseAmt = ['JPY', 'KRW', 'IDR', 'VND'].includes(activeCode)
+                ? 10000
+                : ['INR', 'RUB', 'THB', 'ZAR', 'BRL'].includes(activeCode)
+                ? 1000
+                : 100;
+              const sampleConverted = convertCurrency(baseAmt, activeCode, item.code, rates);
+              let sampleRateStr = '';
+              if (item.code === activeCode) {
+                sampleRateStr = 'Active';
+              } else if (sampleConverted > 0) {
+                const formattedAmt = sampleConverted < 1
+                  ? sampleConverted.toFixed(3)
+                  : sampleConverted < 100
+                  ? sampleConverted.toFixed(2)
+                  : Math.round(sampleConverted).toLocaleString();
+                sampleRateStr = `${activeCurObj.symbol}${baseAmt.toLocaleString()} ≈ ${item.symbol}${formattedAmt}`;
+              }
 
-            {/* Search Input */}
-            <View style={styles.searchContainer}>
-              <Search size={16} color="#8E919D" />
-              <TextInput
-                value={currencySearch}
-                onChangeText={setCurrencySearch}
-                placeholder="Search currency..."
-                placeholderTextColor="#5A5E6D"
-                autoCapitalize="none"
-                autoCorrect={false}
-                style={styles.searchInput}
-                returnKeyType="done"
-                blurOnSubmit={true}
-                onSubmitEditing={() => Keyboard.dismiss()}
-              />
-              {currencySearch.length > 0 && (
+              return (
                 <TouchableOpacity
-                  onPress={() => {
-                    Haptics.selectionAsync().catch(() => {});
-                    setCurrencySearch('');
-                  }}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  style={{ padding: 4 }}
+                  key={item.code}
+                  style={[
+                    styles.currencyItemRow,
+                    isSelected && styles.currencyItemRowSelected,
+                  ]}
+                  activeOpacity={0.7}
+                  onPress={() => handleSelectCurrency(item)}
                 >
-                  <X size={15} color="#8E919D" />
-                </TouchableOpacity>
-              )}
-            </View>
-
-            {/* Currencies List */}
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              keyboardDismissMode="on-drag"
-              keyboardShouldPersistTaps="handled"
-              onScrollBeginDrag={() => Keyboard.dismiss()}
-              contentContainerStyle={{ paddingBottom: insets.bottom + 24, backgroundColor: '#1A1D23' }}
-              style={{ backgroundColor: '#1A1D23' }}
-              automaticallyAdjustKeyboardInsets={true}
-            >
-              {filteredCurrencies.map((item) => {
-                const isSelected = currencyCode === item.code;
-                const activeCode = currencyCode || 'INR';
-                const activeCurObj = CURRENCIES.find((c) => c.code === activeCode) || CURRENCIES[0];
-                const baseAmt = ['JPY', 'KRW', 'IDR', 'VND'].includes(activeCode)
-                  ? 10000
-                  : ['INR', 'RUB', 'THB', 'ZAR', 'BRL'].includes(activeCode)
-                  ? 1000
-                  : 100;
-                const sampleConverted = convertCurrency(baseAmt, activeCode, item.code, rates);
-                let sampleRateStr = '';
-                if (item.code === activeCode) {
-                  sampleRateStr = 'Active';
-                } else if (sampleConverted > 0) {
-                  const formattedAmt = sampleConverted < 1
-                    ? sampleConverted.toFixed(3)
-                    : sampleConverted < 100
-                    ? sampleConverted.toFixed(2)
-                    : Math.round(sampleConverted).toLocaleString();
-                  sampleRateStr = `${activeCurObj.symbol}${baseAmt.toLocaleString()} ≈ ${item.symbol}${formattedAmt}`;
-                }
-
-                return (
-                  <TouchableOpacity
-                    key={item.code}
-                    style={[
-                      styles.currencyItemRow,
-                      isSelected && styles.currencyItemRowSelected,
-                    ]}
-                    activeOpacity={0.7}
-                    onPress={() => handleSelectCurrency(item)}
-                  >
-                    <View style={styles.currencyLeftCol}>
-                      <AppText style={styles.currencyFlag}>{item.flag}</AppText>
-                      <View>
-                        <AppText
-                          style={[
-                            styles.currencyNameText,
-                            isSelected && styles.currencyNameActive,
-                          ]}
-                        >
-                          {item.name}
-                        </AppText>
-                        <AppText style={styles.currencyCodeSub}>
-                          {item.code} · {item.symbol} {sampleRateStr ? `· ${sampleRateStr}` : ''}
-                        </AppText>
-                      </View>
+                  <View style={styles.currencyLeftCol}>
+                    <AppText style={styles.currencyFlag}>{item.flag}</AppText>
+                    <View>
+                      <AppText
+                        style={[
+                          styles.currencyNameText,
+                          isSelected && styles.currencyNameActive,
+                        ]}
+                      >
+                        {item.name}
+                      </AppText>
+                      <AppText style={styles.currencyCodeSub}>
+                        {item.code} · {item.symbol} {sampleRateStr ? `· ${sampleRateStr}` : ''}
+                      </AppText>
                     </View>
-                    {isSelected && (
-                      <Check
-                        size={18}
-                        color={expenseColors.accentPeach}
-                        strokeWidth={2.5}
-                      />
-                    )}
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </Animated.View>
+                  </View>
+                  {isSelected && (
+                    <Check
+                      size={18}
+                      color={expenseColors.accentPeach}
+                      strokeWidth={2.5}
+                    />
+                  )}
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
         </View>
-      </Modal>
+      </SwipeDownSheet>
 
       {/* App Feature Walkthrough Modal */}
       <AppWalkthroughModal

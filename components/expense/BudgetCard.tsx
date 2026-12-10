@@ -14,7 +14,8 @@ import { AppText } from '@/components/ui';
 import { useRouter } from 'expo-router';
 import { useExpenseStore, monthKeyToYearMonth } from '@/store/useExpenseStore';
 import { useSubscriptionStore } from '@/store/useSubscriptionStore';
-import { getUpcomingFixedSubscriptions, getUpcomingFixedCommitments, isFixedCommitmentCategory } from '@/utils/coachInsight';
+import { isFixedCommitmentCategory } from '@/utils/coachInsight';
+import { buildExpenseIntelligence } from '@/utils/expenseIntelligence';
 import { useShallow } from 'zustand/react/shallow';
 import { expenseColors } from '@/constants/expenseColors';
 import { formatCompactCurrency } from './MoneyFlowCard';
@@ -257,19 +258,25 @@ export const BudgetCard: React.FC = () => {
   const currentDay = isCurrentMonth ? now.getDate() : isPastMonth ? daysInMonth : 0;
   const daysRemaining = isCurrentMonth ? Math.max(1, daysInMonth - currentDay + 1) : isPastMonth ? 0 : daysInMonth;
 
-  // Upcoming fixed commitments (subscriptions, unpaid card dues, and recurring Rent/EMI)
-  const selectedMonthIso = `${selYear}-${String(selMonth + 1).padStart(2, '0')}`;
-  const upcomingFixed = isCurrentMonth
-    ? getUpcomingFixedCommitments({
-        subscriptions,
-        categories,
-        categoryBudgets,
+  // Use the unified intelligence model so Home Budget & Outlook always show the exact same daily limit
+  const intel = useMemo(
+    () =>
+      buildExpenseIntelligence({
         transactions,
+        categories,
         accounts,
-        now,
-        selectedMonth: selectedMonthIso,
+        savingsVaults,
+        subscriptions,
+        monthlyBudget,
+        categoryBudgets,
+        selectedMonth,
         currencyCode: currencyCode || 'INR',
-      }).total
+        format: (v) => formatCompactCurrency(v, sym),
+      }),
+    [transactions, categories, accounts, savingsVaults, subscriptions, monthlyBudget, categoryBudgets, selectedMonth, currencyCode, sym]
+  );
+  const upcomingFixed = isCurrentMonth
+    ? intel.commitments.subscriptions + intel.commitments.fixedCategories
     : 0;
 
   // ─────────────────────────────────────────────────────────
@@ -333,8 +340,9 @@ export const BudgetCard: React.FC = () => {
   const variableSpent = Math.max(0, totalSpent - fixedSpent);
   const variableDailyBurn = currentDay > 0 ? Math.round(variableSpent / currentDay) : 0;
   const budgetRunway = Math.max(0, effectiveBudget - totalSpent);
-  const netBudgetRunway = Math.max(0, budgetRunway - upcomingFixed);
-  const safeDailyPace = effectiveBudget > 0 && daysRemaining > 0 ? Math.max(0, Math.round(netBudgetRunway / daysRemaining)) : 0;
+  const safeDailyPace = effectiveBudget > 0 && daysRemaining > 0
+    ? Math.max(0, Math.round(intel.safeToSpend.today))
+    : 0;
 
   // Over-pacing: at today's average variable burn, the rest of the month would use more than the budget that is left
   // (15% tolerance). Needs at least 3 days elapsed to avoid Day 1 false alarms.
@@ -654,7 +662,7 @@ export const BudgetCard: React.FC = () => {
                   ]}
                 >
                   {isOverPacing && totalSpent < effectiveBudget
-                    ? `Burnout ~Day ${projectedBurnoutDay}`
+                    ? `Limit ~Day ${projectedBurnoutDay}`
                     : fixedSpent > 0 && variableSpent === 0 && totalSpent < effectiveBudget
                     ? `Bills Paid • ${daysRemaining}d left`
                     : `${daysRemaining} days left`}

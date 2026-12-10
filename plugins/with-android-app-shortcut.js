@@ -24,7 +24,7 @@ function shortcutsXml(applicationId) {
       android:action="android.intent.action.VIEW"
       android:targetPackage="${applicationId}"
       android:targetClass="${applicationId}.${ACTIVITY_CLASS}">
-      <data android:scheme="subscription" android:pathPattern="${QUICK_ADD_PATH}" />
+      <data android:scheme="cashveil" android:pathPattern="${QUICK_ADD_PATH}" />
     </intent>
   </shortcut>
 </shortcuts>

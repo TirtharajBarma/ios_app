@@ -1,12 +1,16 @@
-import { buildCoachInsight, CoachInput } from '../utils/coachInsight';
+import { buildCoachInsight, CoachInput, isFixedCommitmentCategory } from '../utils/coachInsight';
 const fmt = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 const base = (o: Partial<CoachInput> = {}): CoachInput => ({
-  now: new Date(2026, 9, 15), budget: 30000, spentToDate: 12000, spentToday: 300,
+  now: new Date(2026, 9, 15, 13), budget: 30000, spentToDate: 15000, spentToday: 300,
   dailySpend: [800, 0, 900, 700, 0, 850, 800, 750, 0, 820, 790, 760, 0, 800], upcomingFixed: 1000,
   bills: [], liquid: 50000, categories: [], lastMonth: null, format: fmt, ...o,
 });
 let bad = 0;
 const ok = (c: boolean, l: string) => { if (!c) { bad++; console.log('FAIL', l); } };
+
+ok(!isFixedCommitmentCategory({ id: 'cat_coffee', name: 'Coffee' }), 'coffee is not a fixed commitment');
+ok(!isFixedCommitmentCategory({ id: 'cat_taxi', name: 'Taxi' }), 'taxi is not a fixed commitment');
+ok(isFixedCommitmentCategory({ id: 'cat_tax', name: 'Tax' }), 'tax is a fixed commitment');
 
 // bill the accounts cannot cover wins over everything
 let r = buildCoachInsight(base({ bills: [{ name: 'HDFC', billed: 18000, dueInDays: 2 }], liquid: 15000, spentToDate: 40000 }));

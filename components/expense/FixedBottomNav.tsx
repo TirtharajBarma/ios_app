@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, usePathname } from 'expo-router';
-import { Home, ReceiptText, BarChart3, CloudDownload, Settings } from 'lucide-react-native';
+import { Home, ReceiptText, BarChart3, Sparkles, Settings } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { BlurView } from 'expo-blur';
 import { GestureDetector, Gesture } from 'react-native-gesture-handler';
@@ -21,7 +21,7 @@ import Animated, {
 import { AppText } from '@/components/ui';
 import { expenseColors } from '@/constants/expenseColors';
 
-export type ExpenseTabType = 'home' | 'ledger' | 'visualizer' | 'import' | 'settings';
+export type ExpenseTabType = 'home' | 'ledger' | 'visualizer' | 'outlook' | 'settings';
 
 interface FixedBottomNavProps {
   activeTab?: ExpenseTabType;
@@ -32,7 +32,7 @@ const TAB_INDEX_MAP: Record<ExpenseTabType, number> = {
   home: 0,
   ledger: 1,
   visualizer: 2,
-  import: 3,
+  outlook: 3,
   settings: 4,
 };
 
@@ -48,7 +48,7 @@ export const FixedBottomNav: React.FC<FixedBottomNavProps> = ({
     if (activeTab) return activeTab;
     if (pathname?.includes('/ledger')) return 'ledger';
     if (pathname?.includes('/visualizer')) return 'visualizer';
-    if (pathname?.includes('/import')) return 'import';
+    if (pathname?.includes('/outlook') || pathname?.includes('/import')) return 'outlook';
     if (pathname?.includes('/settings')) return 'settings';
     return 'home';
   }, [activeTab, pathname]);
@@ -56,8 +56,8 @@ export const FixedBottomNav: React.FC<FixedBottomNavProps> = ({
   const navItems: Array<{ id: ExpenseTabType; label: string; IconComponent: any }> = useMemo(() => [
     { id: 'home', label: 'Home', IconComponent: Home },
     { id: 'ledger', label: 'Ledger', IconComponent: ReceiptText },
-    { id: 'visualizer', label: 'Visualizer', IconComponent: BarChart3 },
-    { id: 'import', label: 'Import', IconComponent: CloudDownload },
+    { id: 'visualizer', label: 'Trends', IconComponent: BarChart3 },
+    { id: 'outlook', label: 'Outlook', IconComponent: Sparkles },
     { id: 'settings', label: 'Settings', IconComponent: Settings },
   ], []);
 

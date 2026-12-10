@@ -1,138 +1,8 @@
-import { Platform, NativeModules, Linking } from 'react-native';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { useExpenseStore } from '@/store/useExpenseStore';
-import { createPendingTransactionFromText, parseFinancialText } from '@/utils/financialParser';
 import { PendingTransaction, ExpenseTransaction, ExpenseAccount, ExpenseCategory } from '@/types/expense';
-import { logAction, logException } from '@/utils/auditLog';
+import { logAction } from '@/utils/auditLog';
 import { identifyCanonicalMerchant } from '@/services/nlp/merchantCatalog';
-
-// Access optional Android Native Module
-const { TransactionTracker } = NativeModules;
-
-export interface AutoTrackPermissionStatus {
-  isSupported: boolean;
-  isGranted: boolean;
-  platform: 'android' | 'ios' | 'web';
-  reason?: string;
-}
-
-/**
- * Checks whether the current device supports and has granted
- * background transaction notification tracking.
- */
-export async function checkAutoTrackPermissions(): Promise<AutoTrackPermissionStatus> {
-  if (Platform.OS !== 'android') {
-    return {
-      isSupported: false,
-      isGranted: false,
-      platform: Platform.OS as 'ios' | 'web',
-      reason: 'Background SMS and notification interception is an Android-exclusive capability. Apple iOS sandboxes notifications from other apps.',
-    };
-  }
-
-  if (!TransactionTracker) {
-    return {
-      isSupported: true,
-      isGranted: false,
-      platform: 'android',
-      reason: 'Native module not detected in this environment. Rebuild the Android app with prebuild.',
-    };
-  }
-
-  try {
-    const isGranted: boolean = await TransactionTracker.isNotificationListenerEnabled();
-    return {
-      isSupported: true,
-      isGranted: !!isGranted,
-      platform: 'android',
-    };
-  } catch (error) {
-    console.warn('[AutoTrack] Failed to query native listener permission:', error);
-    return {
-      isSupported: true,
-      isGranted: false,
-      platform: 'android',
-      reason: 'Could not read permission status',
-    };
-  }
-}
-
-/**
- * Opens Android system settings for granting Notification Listener access.
- */
-export async function openAutoTrackPermissionSettings(): Promise<void> {
-  if (Platform.OS === 'android') {
-    if (TransactionTracker?.openNotificationListenerSettings) {
-      try {
-        await TransactionTracker.openNotificationListenerSettings();
-        return;
-      } catch (e) {
-        console.warn('[AutoTrack] Failed to open direct notification listener settings:', e);
-      }
-    }
-    // Fallback to app details settings
-    Linking.openSettings().catch(() => {});
-  }
-}
-
-/**
- * Syncs any unhandled notifications captured by the background service.
- */
-export async function drainPendingNativeTransactions(): Promise<number> {
-  if (Platform.OS !== 'android' || !TransactionTracker) {
-    return 0;
-  }
-
-  const { autoTrackSmsEnabled, autoTrackAutoApprove, autoTrackDefaultAccountId } = useSettingsStore.getState();
-  if (!autoTrackSmsEnabled) {
-    return 0;
-  }
-
-  try {
-    const rawJson = await TransactionTracker.getPendingNotifications();
-    if (!rawJson) return 0;
-
-    const items: Array<{
-      id: string;
-      packageName: string;
-      title: string;
-      text: string;
-      timestamp: number;
-    }> = JSON.parse(rawJson);
-
-    if (!Array.isArray(items) || items.length === 0) {
-      return 0;
-    }
-
-    let processedCount = 0;
-
-    for (const item of items) {
-      const fullText = `${item.title ? item.title + '. ' : ''}${item.text || ''}`;
-      // Use the time the bank message arrived, not the time we got around to draining it
-      const receivedAt = Number.isFinite(item.timestamp) && item.timestamp > 0 && item.timestamp <= Date.now() ? item.timestamp : Date.now();
-      const pendingTx = createPendingTransactionFromText(fullText, item.title || 'Bank Notification', 'notification', receivedAt);
-
-      if (pendingTx) {
-        if (autoTrackAutoApprove) {
-          // Commit directly to ledger
-          await autoApproveTransaction(pendingTx, autoTrackDefaultAccountId);
-        } else {
-          // Push to pending queue for user review
-          await useSettingsStore.getState().addPendingTransaction(pendingTx);
-        }
-        processedCount++;
-      }
-
-      // Acknowledge native item
-      await TransactionTracker.ackNotification(item.id);
-    }
-
-    return processedCount;
-  } catch (error) {
-    console.warn('[AutoTrack] Error draining native notifications:', error);
-    return 0;
-  }
-}
 
 /** Known bank/wallet brand keywords */
 const BANK_BRAND_KEYWORDS: Record<string, string[]> = {
@@ -247,7 +117,6 @@ export function findMatchingExistingTransaction(
     return false;
   });
 }
-
 /** Which account a pending transaction will be booked to (shared by the review UI and approval). */
 export function resolvePendingAccount(
   pending: PendingTransaction,
@@ -498,24 +367,4 @@ export async function autoApproveTransaction(
   await expenseStore.addTransaction(newTx);
   logAction('transaction', `Auto-tracked transaction approved: ${pending.amount}`, { merchant: pending.merchant });
   return true;
-}
-
-/**
- * Test / Simulation helper for verification & simulator playground.
- */
-export async function simulateIncomingFinancialMessage(
-  rawText: string,
-  sender: string = 'Test Bank'
-): Promise<PendingTransaction | null> {
-  const pendingTx = createPendingTransactionFromText(rawText, sender, 'manual_test');
-  if (!pendingTx) return null;
-
-  const { autoTrackAutoApprove, autoTrackDefaultAccountId } = useSettingsStore.getState();
-  if (autoTrackAutoApprove) {
-    await autoApproveTransaction(pendingTx, autoTrackDefaultAccountId);
-  } else {
-    await useSettingsStore.getState().addPendingTransaction(pendingTx);
-  }
-
-  return pendingTx;
 }

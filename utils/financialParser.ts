@@ -199,7 +199,7 @@ function detectTransactionDirection(text: string): TransactionType | undefined {
 }
 
 /**
- * Parses raw SMS, email, or notification body to identify financial transactions.
+ * Parses a bank email body (or a controlled test string) to identify a financial transaction.
  */
 export function parseFinancialText(
   text: string,
@@ -454,8 +454,8 @@ export function generateTransactionHash(
  */
 export function createPendingTransactionFromText(
   rawText: string,
-  sender: string = 'SMS',
-  source: 'sms' | 'notification' | 'manual_test' | 'email' = 'notification',
+  sender: string = 'Bank Email',
+  source: 'sms' | 'notification' | 'manual_test' | 'email' = 'email',
   receivedAt: number = Date.now()
 ): PendingTransaction | null {
   const parsed = parseFinancialText(rawText, sender, receivedAt);

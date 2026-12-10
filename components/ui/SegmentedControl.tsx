@@ -16,6 +16,7 @@ import React, { memo, useCallback, useRef, useState, forwardRef } from "react";
 import {
   View,
   Pressable,
+  Platform,
   type LayoutChangeEvent,
   type ViewStyle,
   type StyleProp,
@@ -42,7 +43,7 @@ export interface SegmentedControlProps {
   style?: StyleProp<ViewStyle>;
 }
 
-const SegmentedControl = forwardRef<View, SegmentedControlProps>(function SegmentedControl(
+const SegmentedControl = forwardRef<React.ComponentRef<typeof View>, SegmentedControlProps>(function SegmentedControl(
   {
     segments,
     value,
@@ -83,11 +84,44 @@ const SegmentedControl = forwardRef<View, SegmentedControlProps>(function Segmen
 
   const handlePress = useCallback(
     (index: number) => {
-      Haptics.selectionAsync();
+      Haptics.selectionAsync().catch(() => {});
       onChange(index);
     },
     [onChange],
   );
+
+  if (Platform.OS === "ios") {
+    // Load @expo/ui/swift-ui lazily on iOS so Web/SSR exports do not invoke requireNativeViewManager.
+    const { Host, Picker, Text: SuiText } =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require("@expo/ui/swift-ui") as typeof import("@expo/ui/swift-ui");
+    const { pickerStyle, tag } =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require("@expo/ui/swift-ui/modifiers") as typeof import("@expo/ui/swift-ui/modifiers");
+    return (
+      <View ref={ref} style={style}>
+        <Host matchContents={{ vertical: true }} colorScheme="dark" style={{ width: "100%" }}>
+          <Picker
+            selection={value}
+            onSelectionChange={(selectedIdx) => {
+              const next = Number(selectedIdx);
+              if (!Number.isNaN(next) && next !== value && next >= 0 && next < segments.length) {
+                Haptics.selectionAsync().catch(() => {});
+                onChange(next);
+              }
+            }}
+            modifiers={[pickerStyle("segmented")]}
+          >
+            {segments.map((label, i) => (
+              <SuiText key={`${label}-${i}`} modifiers={[tag(i)]}>
+                {label}
+              </SuiText>
+            ))}
+          </Picker>
+        </Host>
+      </View>
+    );
+  }
 
   return (
     <View

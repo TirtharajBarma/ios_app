@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import { Platform } from 'react-native';
 import AsyncStorage from '@/utils/storage';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { useExpenseStore } from '@/store/useExpenseStore';
@@ -25,12 +26,14 @@ export interface GmailSyncResult {
 }
 
 function getDefaultGoogleClientId(): string {
+  const platformClientId = Platform.OS === 'android'
+    ? process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || Constants.expoConfig?.extra?.googleAndroidClientId
+    : Platform.OS === 'ios'
+      ? process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || Constants.expoConfig?.extra?.googleIosClientId
+      : process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || Constants.expoConfig?.extra?.googleWebClientId;
   return (
-    process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID ||
-    Constants.expoConfig?.extra?.googleIosClientId ||
-    process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ||
-    Constants.expoConfig?.extra?.googleWebClientId ||
-    '690943757954-rgckkbj3qq3ok09s4lke2h0godpf2kot.apps.googleusercontent.com'
+    platformClientId ||
+    ''
   );
 }
 
@@ -86,10 +89,14 @@ export async function getGmailSession(): Promise<GmailSession | null> {
 }
 
 /**
- * Disconnects Gmail account and clears stored tokens.
+ * Disconnects Gmail and removes all local Gmail sync state.
+ * Clearing processed IDs is intentional: a later connection starts fresh.
  */
 export async function disconnectGmail(): Promise<void> {
-  await AsyncStorage.removeItem(GMAIL_SESSION_KEY);
+  await Promise.all([
+    AsyncStorage.removeItem(GMAIL_SESSION_KEY),
+    AsyncStorage.removeItem(PROCESSED_IDS_KEY),
+  ]);
 }
 
 interface RefreshTokenResult {

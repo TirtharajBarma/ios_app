@@ -2,7 +2,6 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   StyleSheet,
-  Modal,
   TouchableOpacity,
   TextInput,
   ScrollView,
@@ -10,7 +9,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   Keyboard,
-  StatusBar,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -31,7 +29,8 @@ import {
 } from 'lucide-react-native';
 import { SymbolView } from 'expo-symbols';
 import * as Haptics from 'expo-haptics';
-import { AppText } from '@/components/ui';
+import { GlassView, isGlassEffectAPIAvailable } from 'expo-glass-effect';
+import { AppText, KeyboardDoneToolbar, SwipeDownSheet } from '@/components/ui';
 import { useExpenseStore } from '@/store/useExpenseStore';
 import { useShallow } from 'zustand/react/shallow';
 import { expenseColors } from '@/constants/expenseColors';
@@ -48,6 +47,8 @@ interface EditAccountModalProps {
   onDeleted?: () => void;
   onSaved?: (accountName?: string) => void;
 }
+
+const EDIT_ACCOUNT_NUMERIC_TOOLBAR_ID = 'edit-account-numeric-done';
 
 type AccountType = 'savings' | 'credit' | 'wallet' | 'cash';
 
@@ -280,51 +281,79 @@ export const EditAccountModal: React.FC<EditAccountModalProps> = ({
   };
 
   const insets = useSafeAreaInsets();
-  const androidTopPadding = Platform.OS === 'android' ? Math.max(insets.top, StatusBar.currentHeight || 0, 24) + 10 : 0;
 
   return (
-    <Modal
+    <SwipeDownSheet
       visible={visible}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      statusBarTranslucent={true}
-      onRequestClose={onClose}
+      onClose={() => {
+        Keyboard.dismiss();
+        onClose();
+      }}
+      heightRatio={0.88}
+      surfaceTint="rgba(16, 17, 22, 0.92)"
+      containerStyle={{
+        backgroundColor: '#101114',
+        paddingTop: 30,
+        paddingBottom: 0,
+        paddingHorizontal: 0,
+      }}
     >
       <KeyboardAvoidingView
-        style={[styles.container, { paddingTop: androidTopPadding }]}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 24 : 0}
+        style={styles.container}
+        behavior={Platform.OS === 'ios' ? undefined : 'height'}
       >
         {/* Header */}
         <View style={styles.header}>
-          <TouchableOpacity
-            onPress={() => {
-              Keyboard.dismiss();
-              onClose();
-            }}
-            style={styles.closeBtn}
-            accessibilityRole="button"
-            accessibilityLabel="Close account editor"
-          >
-            <X size={22} color="#A0A5B5" />
-          </TouchableOpacity>
+          <View style={styles.headerSideLeft}>
+            <TouchableOpacity
+              onPress={() => {
+                Keyboard.dismiss();
+                onClose();
+              }}
+              style={styles.closeBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Close account editor"
+            >
+              <X size={18} color="#B8BDCC" />
+            </TouchableOpacity>
+          </View>
           <AppText style={styles.headerTitle}>
             {isEditMode ? 'EDIT ACCOUNT' : 'ADD ACCOUNT'}
           </AppText>
-          <TouchableOpacity
-            style={styles.headerSaveBtn}
-            onPress={() => {
-              Keyboard.dismiss();
-              handleSave();
-            }}
-            activeOpacity={0.8}
-            accessibilityRole="button"
-            accessibilityLabel={isEditMode ? 'Save changes' : 'Create account'}
-          >
-            <AppText style={styles.headerSaveBtnText}>
-              {isEditMode ? 'Save' : 'Create'}
-            </AppText>
-          </TouchableOpacity>
+          <View style={styles.headerSideRight}>
+            <TouchableOpacity
+              style={
+                Platform.OS === 'ios' && isGlassEffectAPIAvailable()
+                  ? styles.headerSaveBtnGlassTouch
+                  : styles.headerSaveBtn
+              }
+              onPress={() => {
+                Keyboard.dismiss();
+                handleSave();
+              }}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel={isEditMode ? 'Save changes' : 'Create account'}
+            >
+              {Platform.OS === 'ios' && isGlassEffectAPIAvailable() ? (
+                <GlassView
+                  style={[styles.headerSaveBtn, styles.headerSaveBtnGlass]}
+                  isInteractive={true}
+                  glassEffectStyle="regular"
+                  colorScheme="dark"
+                  tintColor={expenseColors.accentPeach}
+                >
+                  <AppText style={styles.headerSaveBtnText}>
+                    {isEditMode ? 'Save' : 'Create'}
+                  </AppText>
+                </GlassView>
+              ) : (
+                <AppText style={styles.headerSaveBtnText}>
+                  {isEditMode ? 'Save' : 'Create'}
+                </AppText>
+              )}
+            </TouchableOpacity>
+          </View>
         </View>
 
         <ScrollView
@@ -333,7 +362,7 @@ export const EditAccountModal: React.FC<EditAccountModalProps> = ({
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
-          automaticallyAdjustKeyboardInsets={true}
+          automaticallyAdjustKeyboardInsets={false}
         >
           {/* ACCOUNT NAME */}
           <View style={styles.section}>
@@ -341,7 +370,7 @@ export const EditAccountModal: React.FC<EditAccountModalProps> = ({
             <TextInput
               style={styles.textInput}
               placeholder="e.g. HDFC, Slice, SBI"
-              placeholderTextColor="#555866"
+              placeholderTextColor="#73798C"
               value={name}
               onChangeText={setName}
               returnKeyType="done"
@@ -479,6 +508,7 @@ export const EditAccountModal: React.FC<EditAccountModalProps> = ({
                       placeholder="e.g. 5"
                       placeholderTextColor="#555866"
                       keyboardType="number-pad"
+                      inputAccessoryViewID={EDIT_ACCOUNT_NUMERIC_TOOLBAR_ID}
                       maxLength={2}
                       value={dueDayInput}
                       onChangeText={(val) => {
@@ -505,6 +535,7 @@ export const EditAccountModal: React.FC<EditAccountModalProps> = ({
                       placeholder="e.g. 18"
                       placeholderTextColor="#555866"
                       keyboardType="number-pad"
+                      inputAccessoryViewID={EDIT_ACCOUNT_NUMERIC_TOOLBAR_ID}
                       maxLength={2}
                       value={billingDayInput}
                       onChangeText={(val) => {
@@ -666,6 +697,7 @@ export const EditAccountModal: React.FC<EditAccountModalProps> = ({
                     placeholder="0"
                     placeholderTextColor="#555866"
                     keyboardType="decimal-pad"
+                    inputAccessoryViewID={EDIT_ACCOUNT_NUMERIC_TOOLBAR_ID}
                     value={openingBalance}
                     onChangeText={setOpeningBalance}
                     returnKeyType="done"
@@ -686,6 +718,7 @@ export const EditAccountModal: React.FC<EditAccountModalProps> = ({
                       placeholder="e.g. 400"
                       placeholderTextColor="#555866"
                       keyboardType="decimal-pad"
+                      inputAccessoryViewID={EDIT_ACCOUNT_NUMERIC_TOOLBAR_ID}
                       value={currentBalanceInput}
                       onChangeText={setCurrentBalanceInput}
                       returnKeyType="done"
@@ -786,28 +819,41 @@ export const EditAccountModal: React.FC<EditAccountModalProps> = ({
 
         </ScrollView>
       </KeyboardAvoidingView>
-    </Modal>
+      <KeyboardDoneToolbar nativeID={EDIT_ACCOUNT_NUMERIC_TOOLBAR_ID} />
+    </SwipeDownSheet>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#101114',
+    backgroundColor: 'transparent',
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingTop: 16,
+    paddingTop: 4,
     paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+    borderBottomColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  headerSideLeft: {
+    minWidth: 72,
+    alignItems: 'flex-start',
+    justifyContent: 'center',
+  },
+  headerSideRight: {
+    minWidth: 72,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
   },
   closeBtn: {
-    width: 72,
-    height: 44,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(255, 255, 255, 0.09)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -819,12 +865,21 @@ const styles = StyleSheet.create({
   },
   headerSaveBtn: {
     minWidth: 72,
-    minHeight: 44,
+    minHeight: 38,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 10,
-    borderRadius: 12,
+    paddingHorizontal: 14,
+    borderRadius: 999,
     backgroundColor: expenseColors.accentPeach,
+  },
+  headerSaveBtnGlassTouch: {
+    minWidth: 72,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  headerSaveBtnGlass: {
+    backgroundColor: 'transparent',
+    overflow: 'hidden',
   },
   headerSaveBtnText: {
     color: '#0F1015',
@@ -843,26 +898,30 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   label: {
-    color: expenseColors.textSubtle,
+    color: '#A5ABB8',
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.8,
   },
   inputHelpText: {
-    color: '#8E919D',
+    color: '#959BA9',
     fontSize: 11,
     lineHeight: 15,
     marginBottom: 4,
   },
   textInput: {
-    backgroundColor: '#1A1D23',
+    backgroundColor: '#1B1E26',
     borderRadius: 14,
     paddingHorizontal: 16,
-    height: 52,
+    paddingVertical: 14,
+    minHeight: 50,
     color: '#FFFFFF',
     fontSize: 15,
+    lineHeight: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.10)',
+    includeFontPadding: false,
     textAlignVertical: 'center',
-    paddingVertical: 0,
   },
   typeRow: {
     flexDirection: 'row',
@@ -874,9 +933,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: '#1A1D23',
+    backgroundColor: '#1B1E26',
     paddingVertical: 12,
     borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
   typePillSelected: {
     backgroundColor: expenseColors.accentPeach,

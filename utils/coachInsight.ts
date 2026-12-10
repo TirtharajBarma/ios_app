@@ -1,6 +1,8 @@
 import { forecastMonthEnd, safeToSpendToday } from './coach';
 import { getSubscriptionActivePrice, toLocalDateString } from './date';
 import { convertCurrency } from './currency';
+import type { PersonalInsight } from './personalization';
+import type { ExpenseIntelligenceModel } from './expenseIntelligence';
 
 export type CoachInsightType =
   | 'bill'
@@ -12,7 +14,8 @@ export type CoachInsightType =
   | 'safe'
   | 'win'
   | 'streak'
-  | 'pace';
+  | 'pace'
+  | 'habit';
 
 export interface CoachInsightAction {
   type: 'pay_bill' | 'open_goals' | 'filter_category';
@@ -72,6 +75,8 @@ export interface CoachInput {
     noSpendStreak: number;
     underBudgetStreak: number;
   };
+  personalized?: PersonalInsight[];
+  intelligence?: ExpenseIntelligenceModel;
   selectedCategoryId?: string | null;
   format: (n: number) => string;
 }
@@ -121,6 +126,7 @@ export function isFixedCommitmentCategory(cat?: { id?: string; name?: string } |
   if (!cat) return false;
   const n = (cat.name || '').toLowerCase();
   const id = (cat.id || '').toLowerCase();
+  const hasWord = (word: string) => new RegExp(`(^|[^a-z])${word}s?(?=$|[^a-z])`).test(n);
   return (
     id.includes('rent') ||
     id.includes('util') ||
@@ -141,9 +147,9 @@ export function isFixedCommitmentCategory(cat?: { id?: string; name?: string } |
     n.includes('loan') ||
     n.includes('insurance') ||
     n.includes('mortgage') ||
-    n.includes('fee') ||
+    hasWord('fee') ||
     n.includes('tuition') ||
-    n.includes('tax') ||
+    hasWord('tax') ||
     n.includes('maintenance')
   );
 }
@@ -287,6 +293,55 @@ export function getAllCoachInsights(i: CoachInput): CoachInsight[] {
   const daysInMonth = new Date(i.now.getFullYear(), i.now.getMonth() + 1, 0).getDate();
   const daysRemaining = daysInMonth - day + 1; // includes today
   const candidates: { p: number; insight: CoachInsight }[] = [];
+  const hasIntelligence = Boolean(i.intelligence);
+
+  // The local outlook engine is the source of truth for forward-looking advice.
+  // Existing rule cards remain useful for bills, category budgets, and recaps, but
+  // the older forecast/safe cards are skipped when the richer model is available.
+  for (const recommendation of i.intelligence?.recommendations || []) {
+    const type: CoachInsightType = recommendation.kind === 'income'
+      ? 'forecast'
+      : recommendation.kind === 'goal'
+      ? 'recap'
+      : recommendation.kind === 'buffer'
+      ? 'buffer'
+      : recommendation.kind === 'positive'
+      ? 'win'
+      : recommendation.kind === 'habit'
+      ? 'habit'
+      : 'forecast';
+    candidates.push({
+      p: recommendation.priority,
+      insight: {
+        id: recommendation.id,
+        type,
+        title: recommendation.title,
+        sub: recommendation.body,
+        action: recommendation.categoryId
+          ? { type: 'filter_category', categoryId: recommendation.categoryId }
+          : recommendation.kind === 'goal'
+          ? { type: 'open_goals' }
+          : undefined,
+      },
+    });
+  }
+
+  // Personal signals are calculated from the user's own history, not fixed rupee thresholds.
+  // The card supplies the older personal analyzer only when the richer model
+  // has no recommendation, so new users still get a useful local signal while
+  // the model is learning.
+  for (const personal of i.personalized || []) {
+    candidates.push({
+      p: personal.priority,
+      insight: {
+        id: personal.id,
+        type: 'habit',
+        title: personal.title,
+        sub: personal.sub,
+        action: personal.categoryId ? { type: 'filter_category', categoryId: personal.categoryId } : undefined,
+      },
+    });
+  }
 
   // 0. Selected Arc Category (highest priority when user taps a category circle in the Arc)
   if (i.selectedCategoryId && i.categoryPacing) {
@@ -346,7 +401,7 @@ export function getAllCoachInsights(i: CoachInput): CoachInsight[] {
   }
 
   // Overall budget
-  if (i.budget > 0) {
+  if (i.budget > 0 && !hasIntelligence) {
     if (i.spentToDate > i.budget) {
       const over = i.spentToDate - i.budget;
       const buffer = i.bufferLimit || 0;
@@ -504,7 +559,7 @@ export function getAllCoachInsights(i: CoachInput): CoachInsight[] {
   }
 
   // Habit Win (Category where spend dropped significantly vs last month)
-  if (i.categoryPacing && i.categoryPacing.length > 0) {
+  if (!hasIntelligence && i.categoryPacing && i.categoryPacing.length > 0) {
     const wins = i.categoryPacing
       .filter((c) => {
         if (!c.percentageChange) return false;
@@ -629,7 +684,21 @@ export function getAllCoachInsights(i: CoachInput): CoachInsight[] {
   }
 
   candidates.sort((a, b) => a.p - b.p);
-  return candidates.map((c) => c.insight);
+  // Keep the coach calm: one urgent signal, one actionable signal, and one
+  // optional positive signal are enough. The rest remain available through
+  // the Visualizer and do not compete for the user's attention on Home.
+  const urgentTypes = new Set<CoachInsightType>(['bill', 'over', 'buffer']);
+  const positiveTypes = new Set<CoachInsightType>(['win', 'streak', 'safe']);
+  const urgent = candidates.find((candidate) => urgentTypes.has(candidate.insight.type));
+  const actionable = candidates.find((candidate) =>
+    !urgentTypes.has(candidate.insight.type) && !positiveTypes.has(candidate.insight.type)
+  );
+  const positive = candidates.find((candidate) => positiveTypes.has(candidate.insight.type));
+  const selected: { p: number; insight: CoachInsight }[] = [];
+  for (const candidate of [urgent, actionable, positive]) {
+    if (candidate && !selected.some((item) => item.insight.id === candidate.insight.id)) selected.push(candidate);
+  }
+  return selected.map((candidate) => candidate.insight);
 }
 
 /**

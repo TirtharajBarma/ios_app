@@ -2,13 +2,14 @@ import type { SQLiteDatabase } from "expo-sqlite";
 import { CREATE_TABLES_SQL, CREATE_INDEXES_SQL } from "./schema";
 import { services, type Service } from "@/assets/data/services";
 
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 
 /** Columns that must exist for the current app version. */
 const REQUIRED_COLUMNS = [
   "isTrial",
   "trialStartDate",
   "trialEndDate",
+  "renewDate",
   "startDate",
   "paymentMethod",
   "brandColor",
@@ -41,6 +42,7 @@ const COLUMN_DEFAULTS: Record<string, string> = {
   isTrial: "0",
   trialStartDate: "NULL",
   trialEndDate: "NULL",
+  renewDate: "NULL",
   startDate: "NULL",
   paymentMethod: "NULL",
   brandColor: "NULL",
@@ -74,6 +76,16 @@ export async function runMigrations(db: SQLiteDatabase): Promise<void> {
     const currentVersion = result?.user_version ?? 0;
 
     console.log(`Database: Current schema version is ${currentVersion}. Target version is ${SCHEMA_VERSION}.`);
+
+    // A database can retain its user_version after its tables were removed or
+    // partially restored. Every later migration assumes the base table exists,
+    // so make that invariant true before checking the version branches.
+    // CREATE IF NOT EXISTS is idempotent and never overwrites existing data.
+    await db.execAsync(CREATE_TABLES_SQL);
+    // Repair legacy tables before creating indexes that depend on newer
+    // columns. This keeps partially migrated SQLite files recoverable.
+    await ensureColumns(db);
+    await db.execAsync(CREATE_INDEXES_SQL);
 
     if (currentVersion >= SCHEMA_VERSION) {
       await db.execAsync("BEGIN TRANSACTION;");
@@ -261,7 +273,7 @@ export async function runMigrations(db: SQLiteDatabase): Promise<void> {
     }
 
     if (currentVersion < 5) {
-      console.log("Database: Running migration to version 5 (shared subscriptions)...");
+      console.log("Database: Running migration to version 5...");
 
       await db.execAsync("BEGIN TRANSACTION;");
       try {
@@ -277,7 +289,7 @@ export async function runMigrations(db: SQLiteDatabase): Promise<void> {
     }
 
     if (currentVersion < 6) {
-      console.log("Database: Running migration to version 6 (multi-group sharing)...");
+      console.log("Database: Running migration to version 6...");
 
       await db.execAsync("BEGIN TRANSACTION;");
       try {
@@ -290,6 +302,24 @@ export async function runMigrations(db: SQLiteDatabase): Promise<void> {
 
       await db.execAsync("PRAGMA user_version = 6;");
       console.log("Database: Successfully migrated to version 6.");
+    }
+
+    if (currentVersion < 7) {
+      console.log("Database: Running migration to version 7 (remove legacy sharing state)...");
+
+      await db.execAsync("BEGIN TRANSACTION;");
+      try {
+        // Keep the legacy columns so old SQLite files remain readable, but
+        // make every existing record private now that sharing is gone.
+        await db.execAsync("UPDATE subscriptions SET isShared = 0, sharedGroupId = NULL;");
+        await db.execAsync("COMMIT;");
+      } catch (error) {
+        await db.execAsync("ROLLBACK;");
+        throw error;
+      }
+
+      await db.execAsync("PRAGMA user_version = 7;");
+      console.log("Database: Successfully migrated to version 7.");
     }
   } catch (error) {
     console.error("Database migration error:", error);

@@ -9,13 +9,14 @@
  *   <IconButton icon={<Settings />} variant="blur" onPress={openSettings} />
  */
 import React, { memo, useCallback, forwardRef } from "react";
-import { Pressable, View, type ViewStyle, type PressableProps } from "react-native";
+import { Platform, Pressable, View, type ViewStyle, type PressableProps } from "react-native";
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
   withSpring,
 } from "react-native-reanimated";
 import { BlurView } from "expo-blur";
+import { GlassView, isGlassEffectAPIAvailable } from "expo-glass-effect";
 import * as Haptics from "expo-haptics";
 import {
   colors,
@@ -27,7 +28,7 @@ import type { ReactNode } from "react";
 
 // ─── Variants ────────────────────────────────────────────────────────
 
-type IconButtonVariant = "filled" | "outlined" | "blur";
+type IconButtonVariant = "filled" | "outlined" | "blur" | "glass";
 
 interface VariantStyle {
   bg?: string;
@@ -39,6 +40,7 @@ const variantTokens: Record<IconButtonVariant, VariantStyle> = {
   filled: { bg: colors.surfaceSecondary },
   outlined: { border: colors.border, borderWidth: 1 },
   blur: { bg: "transparent" },
+  glass: { bg: "rgba(255, 255, 255, 0.08)", border: "rgba(255, 255, 255, 0.14)", borderWidth: 1 },
 };
 
 // ─── Sizes ──────────────────────────────────────────────────────────
@@ -121,15 +123,20 @@ const IconButton = forwardRef<View, IconButtonProps>(function IconButton(
     ...shadows.small.native,
   };
 
+  const useNativeGlass =
+    (variant === "blur" || variant === "glass") &&
+    Platform.OS === "ios" &&
+    isGlassEffectAPIAvailable();
+
   const innerContent = (
     <View
       style={{
         width: s.size,
         height: s.size,
         borderRadius: s.size / 2,
-        borderWidth: v.borderWidth ?? 0,
+        borderWidth: useNativeGlass ? 0 : (v.borderWidth ?? 0),
         borderColor: v.border,
-        backgroundColor: variant !== "blur" ? (v.bg ?? "transparent") : undefined,
+        backgroundColor: useNativeGlass || variant === "blur" ? "transparent" : (v.bg ?? "transparent"),
         alignItems: "center",
         justifyContent: "center",
       }}
@@ -150,7 +157,23 @@ const IconButton = forwardRef<View, IconButtonProps>(function IconButton(
       accessibilityRole="button"
       {...rest}
     >
-      {variant === "blur" ? (
+      {useNativeGlass ? (
+        <GlassView
+          glassEffectStyle="regular"
+          colorScheme="dark"
+          isInteractive={!disabled}
+          style={{
+            width: s.size,
+            height: s.size,
+            borderRadius: s.size / 2,
+            overflow: "hidden",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          {innerContent}
+        </GlassView>
+      ) : variant === "blur" || variant === "glass" ? (
         <BlurView
           intensity={60}
           tint="dark"

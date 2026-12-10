@@ -36,7 +36,7 @@ import {
   Share2,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
-import { AppText, NativeLiquidMenu } from '@/components/ui';
+import { AppText, NativeLiquidMenu, LiquidGlassSegmentedControl } from '@/components/ui';
 import type { MenuAction } from '@/components/ui';
 import { useExpenseStore } from '@/store/useExpenseStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -710,67 +710,18 @@ export default function ReceivablesScreen() {
         </View>
 
         {/* ── SEGMENTED TABS (Clear Functional Separation) ── */}
-        <View style={styles.tabsContainer}>
-          <TouchableOpacity
-            style={[styles.tabItem, activeTab === 'splits' && styles.tabItemActive]}
-            onPress={() => {
-              Haptics.selectionAsync().catch(() => {});
-              setActiveTab('splits');
-            }}
-            activeOpacity={0.8}
-          >
-            <AppText
-              style={[styles.tabItemText, activeTab === 'splits' && styles.tabItemTextActive]}
-            >
-              Split Bills ({activeSplitBills.length})
-            </AppText>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.tabItem, activeTab === 'loans' && styles.tabItemActive]}
-            onPress={() => {
-              Haptics.selectionAsync().catch(() => {});
-              setActiveTab('loans');
-            }}
-            activeOpacity={0.8}
-          >
-            <AppText
-              style={[styles.tabItemText, activeTab === 'loans' && styles.tabItemTextActive]}
-            >
-              Direct Loans ({pendingLentList.length + pendingBorrowList.length})
-            </AppText>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.tabItem, activeTab === 'friends' && styles.tabItemActive]}
-            onPress={() => {
-              Haptics.selectionAsync().catch(() => {});
-              setActiveTab('friends');
-            }}
-            activeOpacity={0.8}
-          >
-            <AppText
-              style={[styles.tabItemText, activeTab === 'friends' && styles.tabItemTextActive]}
-            >
-              By Friend ({friendSummaries.length})
-            </AppText>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.tabItem, activeTab === 'history' && styles.tabItemActive]}
-            onPress={() => {
-              Haptics.selectionAsync().catch(() => {});
-              setActiveTab('history');
-            }}
-            activeOpacity={0.8}
-          >
-            <AppText
-              style={[styles.tabItemText, activeTab === 'history' && styles.tabItemTextActive]}
-            >
-              History
-            </AppText>
-          </TouchableOpacity>
-        </View>
+        <LiquidGlassSegmentedControl<ViewTab>
+          values={['splits', 'loans', 'friends', 'history']}
+          labels={{
+            splits: `Splits (${activeSplitBills.length})`,
+            loans: `Loans (${pendingLentList.length + pendingBorrowList.length})`,
+            friends: `Friends (${friendSummaries.length})`,
+            history: 'History',
+          }}
+          selectedValue={activeTab}
+          onValueChange={setActiveTab}
+          style={{ marginHorizontal: 16, marginBottom: 14 }}
+        />
 
         {/* ─────────────────────────────────────────────────────────────
             TAB 1: GROUP SPLIT BILLS (The Natural Group Model)

@@ -944,7 +944,7 @@ export const AppWalkthroughModal: React.FC<AppWalkthroughModalProps> = ({ visibl
                       <Mail size={15} color="#8E919D" />
                       <TextInput
                         style={styles.profileTextInput}
-                        placeholder="e.g. name@example.com"
+                        placeholder="name@domain.com"
                         placeholderTextColor="#6B7280"
                         value={inputEmail}
                         onChangeText={setInputEmail}

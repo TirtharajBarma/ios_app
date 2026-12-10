@@ -17,7 +17,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   X,
   Plus,
-  ChevronLeft,
   ChevronRight,
   ChevronDown,
   Banknote,
@@ -30,7 +29,14 @@ import {
   Edit3,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
-import { AppText, NativeLiquidMenu } from '@/components/ui';
+import { GlassView, isGlassEffectAPIAvailable } from 'expo-glass-effect';
+import {
+  AppText,
+  KeyboardDoneToolbar,
+  LiquidGlassSegmentedControl,
+  NativeLiquidMenu,
+  SwipeDownSheet,
+} from '@/components/ui';
 import type { MenuAction } from '@/components/ui';
 import { useExpenseStore, monthKeyOf } from '@/store/useExpenseStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -42,6 +48,8 @@ import { AccountIcon } from './AccountIcon';
 
 const EMOJI_OPTIONS = ['🛡️', '🌴', '💻', '🚗', '🏠', '💍', '📚', '📈', '🎁', '⚡'];
 const COLOR_OPTIONS = ['#8CD9C8', '#9DC6EB', '#F2AEC4', '#F4CD89', '#C4A7E7', '#F8A888'];
+const GOAL_ACTION_TOOLBAR_ID = 'goal-action-numeric-done';
+const GOAL_FORM_TOOLBAR_ID = 'goal-form-numeric-done';
 
 interface AccountsListModalProps {
   visible: boolean;
@@ -136,6 +144,7 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
   const selectedSourceAccount = liquidAccounts.find((account) => account.id === sourceAccountId);
   const [allocateDepositToNextMonth, setAllocateDepositToNextMonth] = useState<boolean>(false);
   const [showActionModal, setShowActionModal] = useState<boolean>(false);
+  const [isActionAmountFocused, setIsActionAmountFocused] = useState<boolean>(false);
 
   // Active (non-archived) accounts
   const activeAccounts = accounts.filter((a) => !a.isArchived);
@@ -327,397 +336,51 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
       animationType="slide"
       presentationStyle="pageSheet"
       statusBarTranslucent={true}
-      onRequestClose={() => {
-        if (showActionModal) {
-          setShowActionModal(false);
-          return;
-        }
-        if (showNewGoalModal) {
-          setShowNewGoalModal(false);
-          setEditingVault(null);
-          return;
-        }
-        onClose();
-      }}
+      onRequestClose={onClose}
     >
       <View style={[styles.container, { paddingTop: androidTopPadding }]}>
         {/* Header */}
         <View style={styles.header}>
-          {showActionModal || showNewGoalModal ? (
-            <>
-              <TouchableOpacity
-                onPress={() => {
-                  Keyboard.dismiss();
-                  if (showActionModal) {
-                    setShowActionModal(false);
-                  } else {
-                    setShowNewGoalModal(false);
-                    setEditingVault(null);
-                  }
-                }}
-                style={styles.headerBackBtn}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          <TouchableOpacity onPress={onClose} style={styles.headerBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <X size={20} color="#8E919D" />
+          </TouchableOpacity>
+
+          {/* Segmented Control */}
+          <LiquidGlassSegmentedControl<'accounts' | 'goals'>
+            values={['accounts', 'goals']}
+            labels={{ accounts: 'Accounts', goals: 'Goals' }}
+            selectedValue={activeTab}
+            onValueChange={setActiveTab}
+            compact={true}
+          />
+
+          <TouchableOpacity
+            onPress={handleOpenAdd}
+            style={Platform.OS === 'ios' && isGlassEffectAPIAvailable() ? styles.addBtnGlassTouch : styles.addBtn}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            {Platform.OS === 'ios' && isGlassEffectAPIAvailable() ? (
+              <GlassView
+                style={[styles.addBtn, styles.addBtnGlass]}
+                isInteractive={true}
+                glassEffectStyle="regular"
+                colorScheme="dark"
               >
-                <ChevronLeft size={18} color="#EDEDED" strokeWidth={2} />
-                <AppText style={styles.headerBackText}>Back</AppText>
-              </TouchableOpacity>
-
-              <AppText style={styles.drillHeaderTitle} numberOfLines={1}>
-                {showActionModal
-                  ? `${actionType === 'deposit' ? 'Save to' : 'Withdraw'} ${selectedVault?.name || ''}`
-                  : editingVault
-                  ? 'Edit savings goal'
-                  : 'Create savings goal'}
-              </AppText>
-
-              <View style={styles.headerBackSpacer} />
-            </>
-          ) : (
-            <>
-              <TouchableOpacity onPress={onClose} style={styles.headerBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                <X size={20} color="#8E919D" />
-              </TouchableOpacity>
-
-              {/* Segmented Control */}
-              <View style={styles.tabSegment}>
-                <TouchableOpacity
-                  style={[styles.tabBtn, activeTab === 'accounts' && styles.tabBtnActive]}
-                  onPress={() => {
-                    Haptics.selectionAsync().catch(() => {});
-                    setActiveTab('accounts');
-                  }}
-                >
-                  <AppText style={[styles.tabBtnText, activeTab === 'accounts' && styles.tabBtnTextActive]}>
-                    Accounts
-                  </AppText>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.tabBtn, activeTab === 'goals' && styles.tabBtnActive]}
-                  onPress={() => {
-                    Haptics.selectionAsync().catch(() => {});
-                    setActiveTab('goals');
-                  }}
-                >
-                  <AppText style={[styles.tabBtnText, activeTab === 'goals' && styles.tabBtnTextActive]}>
-                    Goals & Vaults
-                  </AppText>
-                </TouchableOpacity>
-              </View>
-
-              <TouchableOpacity onPress={handleOpenAdd} style={styles.addBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
                 <Plus size={18} color="#EDEDED" strokeWidth={2.2} />
-              </TouchableOpacity>
-            </>
-          )}
+              </GlassView>
+            ) : (
+              <Plus size={18} color="#EDEDED" strokeWidth={2.2} />
+            )}
+          </TouchableOpacity>
         </View>
 
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={{ flex: 1 }}
-        >
         <ScrollView
           style={styles.scroll}
-          contentContainerStyle={[
-            styles.scrollContent,
-            (showActionModal || showNewGoalModal) && { flexGrow: 1 },
-            {
-              paddingBottom:
-                showActionModal || showNewGoalModal
-                  ? Platform.OS === 'ios'
-                    ? Math.max(insets.bottom, 12) + 4
-                    : Math.max(insets.bottom, 16) + 12
-                  : insets.bottom + 40,
-            },
-          ]}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 40 }]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {showActionModal ? (
-            <View style={styles.drillContainer}>
-              <View style={styles.drillFormBody}>
-                <View style={styles.drillGoalContextCard}>
-                  <View style={styles.subSheetEmojiBadge}>
-                    <AppText style={styles.sheetEmoji}>{selectedVault?.emoji}</AppText>
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <AppText style={styles.sheetTitle} numberOfLines={1}>
-                      {selectedVault?.name}
-                    </AppText>
-                    <AppText style={styles.sheetSub}>
-                      Saved {sym}{selectedVault?.currentAmount.toLocaleString('en-IN')} of {sym}{selectedVault?.targetAmount.toLocaleString('en-IN')}
-                    </AppText>
-                  </View>
-                </View>
-
-                <View style={styles.amountInputContainer}>
-                  <AppText style={styles.amountCurrencySymbol}>{sym}</AppText>
-                  <TextInput
-                    style={styles.amountInput}
-                    placeholder="0"
-                    placeholderTextColor="#555866"
-                    keyboardType="decimal-pad"
-                    returnKeyType="done"
-                    onSubmitEditing={Keyboard.dismiss}
-                    value={actionAmount}
-                    onChangeText={setActionAmount}
-                    autoFocus
-                  />
-                </View>
-
-                <View style={styles.presetChipsRow}>
-                  {[500, 1000, 2000, 5000].map((amt) => (
-                    <TouchableOpacity
-                      key={amt}
-                      style={styles.presetChip}
-                      onPress={() => {
-                        Haptics.selectionAsync().catch(() => {});
-                        setActionAmount(amt.toString());
-                        Keyboard.dismiss();
-                      }}
-                    >
-                      <AppText style={styles.presetChipText}>+{sym}{amt.toLocaleString('en-IN')}</AppText>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-
-                {liquidAccounts.length > 0 ? (
-                  <View style={styles.accountSelectSection}>
-                    <AppText style={styles.accountSelectLabel}>
-                      {actionType === 'deposit' ? 'Deduct from account' : 'Transfer into account'}
-                    </AppText>
-                    <NativeLiquidMenu
-                      title={actionType === 'deposit' ? 'Deduct from account' : 'Transfer into account'}
-                      actions={liquidAccounts.map((account) => ({
-                        id: account.id,
-                        title: account.name,
-                        subLabel: `${sym}${account.balance.toLocaleString('en-IN')}`,
-                        state: sourceAccountId === account.id ? 'on' : 'off',
-                      }))}
-                      onSelect={(accountId) => {
-                        setSourceAccountId(accountId);
-                        Keyboard.dismiss();
-                      }}
-                    >
-                      <View
-                        style={styles.accountSelectTrigger}
-                        accessible
-                        accessibilityRole="button"
-                        accessibilityLabel={
-                          selectedSourceAccount
-                            ? `${actionType === 'deposit' ? 'Deduct from' : 'Transfer into'} ${selectedSourceAccount.name}, ${sym}${selectedSourceAccount.balance.toLocaleString('en-IN')}`
-                            : 'Choose an account'
-                        }
-                      >
-                        <View style={styles.accountSelectTriggerCopy}>
-                          <AppText style={styles.accountSelectTriggerName} numberOfLines={1}>
-                            {selectedSourceAccount?.name || 'Choose account'}
-                          </AppText>
-                          {selectedSourceAccount && (
-                            <AppText style={styles.accountSelectTriggerBalance} numberOfLines={1}>
-                              {sym}{selectedSourceAccount.balance.toLocaleString('en-IN')}
-                            </AppText>
-                          )}
-                        </View>
-                        <ChevronDown size={18} color="#A0A5B5" />
-                      </View>
-                    </NativeLiquidMenu>
-                  </View>
-                ) : (
-                  <AppText style={styles.noLiquidAccountText}>
-                    Add a bank, cash, or wallet account before saving to a goal.
-                  </AppText>
-                )}
-
-                {actionType === 'deposit' && (
-                  <View style={styles.allocatedMonthCard}>
-                    <View style={{ flex: 1, paddingRight: 12 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 }}>
-                        <CalendarClock size={13} color={expenseColors.accentGreen} strokeWidth={1.75} />
-                        <AppText style={styles.allocatedMonthTitle}>Budget cycle allocation</AppText>
-                      </View>
-                      <AppText style={styles.allocatedMonthSubtitle}>
-                        {allocateDepositToNextMonth
-                          ? `Counts toward ${nextCalMonthKey} buffer`
-                          : `Counts toward ${currentCalMonthKey} (this month)`}
-                      </AppText>
-                    </View>
-                    <Switch
-                      value={allocateDepositToNextMonth}
-                      onValueChange={(val) => {
-                        Haptics.selectionAsync().catch(() => {});
-                        setAllocateDepositToNextMonth(val);
-                      }}
-                      trackColor={{ false: '#2B2E3D', true: expenseColors.accentGreen }}
-                      thumbColor="#FFFFFF"
-                    />
-                  </View>
-                )}
-              </View>
-
-              <TouchableOpacity
-                style={[
-                  styles.confirmActionBtn,
-                  { backgroundColor: selectedVault?.color || expenseColors.accentPeach },
-                  liquidAccounts.length === 0 && styles.confirmActionBtnDisabled,
-                ]}
-                onPress={handleConfirmAction}
-                activeOpacity={0.85}
-                disabled={liquidAccounts.length === 0}
-                accessibilityState={{ disabled: liquidAccounts.length === 0 }}
-              >
-                <PiggyBank size={17} color="#101114" strokeWidth={2} />
-                <AppText style={styles.confirmActionBtnText}>
-                  {actionType === 'deposit' ? `Save to ${selectedVault?.name}` : 'Confirm withdrawal'}
-                </AppText>
-              </TouchableOpacity>
-            </View>
-          ) : showNewGoalModal ? (() => {
-            const parsedTarget = parseFloat(goalTarget) || 0;
-            const parsedMonthly = parseFloat(goalMonthlyTarget) || 0;
-            const savedNow = editingVault?.currentAmount || 0;
-            const previewPct = parsedTarget > 0 ? Math.min(Math.round((savedNow / parsedTarget) * 100), 100) : 0;
-            return (
-              <View style={styles.drillContainer}>
-                <View style={styles.drillFormBody}>
-                  {/* Live Goal Preview Card */}
-                  <View style={styles.goalPreviewCard}>
-                    <View style={styles.goalTopRow}>
-                      <View style={styles.goalEmojiBox}>
-                        <AppText style={styles.goalEmojiText}>{goalEmoji}</AppText>
-                      </View>
-                      <View style={styles.goalInfoCol}>
-                        <AppText style={styles.goalName} numberOfLines={1}>
-                          {goalName.trim() || 'Goal name'}
-                        </AppText>
-                        <AppText style={styles.goalTargetText} numberOfLines={1}>
-                          {parsedMonthly > 0
-                            ? `${sym}${parsedMonthly.toLocaleString('en-IN')}/mo reserved`
-                            : parsedTarget > 0
-                            ? `${sym}${savedNow.toLocaleString('en-IN')} / ${sym}${parsedTarget.toLocaleString('en-IN')}`
-                            : 'Set a target amount'}
-                        </AppText>
-                      </View>
-                      <View style={[styles.goalPctPill, { backgroundColor: `${goalColor}20` }]}>
-                        <AppText style={[styles.goalPctText, { color: goalColor }]}>
-                          {previewPct}%
-                        </AppText>
-                      </View>
-                    </View>
-                    <View style={[styles.progressBarTrack, { marginBottom: 0 }]}>
-                      <View
-                        style={[
-                          styles.progressBarFill,
-                          { width: `${previewPct}%`, backgroundColor: goalColor },
-                        ]}
-                      />
-                    </View>
-                  </View>
-
-                  {/* Grouped Matte Form Card */}
-                  <View style={styles.goalFormCard}>
-                    <View style={styles.inputGroup}>
-                      <AppText style={styles.fieldLabel}>Icon</AppText>
-                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 2 }}>
-                        {EMOJI_OPTIONS.map((e) => (
-                          <TouchableOpacity
-                            key={e}
-                            style={[styles.emojiPickItem, goalEmoji === e && styles.emojiPickItemActive]}
-                            onPress={() => {
-                              Haptics.selectionAsync().catch(() => {});
-                              setGoalEmoji(e);
-                            }}
-                          >
-                            <AppText style={styles.emojiPickText}>{e}</AppText>
-                          </TouchableOpacity>
-                        ))}
-                      </ScrollView>
-                    </View>
-
-                    <View style={styles.inputGroup}>
-                      <AppText style={styles.fieldLabel}>Goal name</AppText>
-                      <TextInput
-                        style={styles.formInput}
-                        placeholder="e.g. Emergency Fund, Goa Trip, MacBook"
-                        placeholderTextColor="#555866"
-                        value={goalName}
-                        returnKeyType="next"
-                        onChangeText={setGoalName}
-                      />
-                    </View>
-
-                    {/* 50-50 Target & Monthly Contribution Row */}
-                    <View style={styles.inputGroup}>
-                      <View style={styles.goalFormHalfRow}>
-                        <View style={styles.goalFormHalfCol}>
-                          <AppText style={styles.fieldLabel}>Target ({sym})</AppText>
-                          <TextInput
-                            style={[styles.formInput, styles.formNumericInput]}
-                            placeholder="50,000"
-                            placeholderTextColor="#555866"
-                            keyboardType="decimal-pad"
-                            returnKeyType="next"
-                            onSubmitEditing={Keyboard.dismiss}
-                            value={goalTarget}
-                            onChangeText={setGoalTarget}
-                          />
-                        </View>
-                        <View style={styles.goalFormHalfCol}>
-                          <AppText style={styles.fieldLabel}>Monthly ({sym})</AppText>
-                          <TextInput
-                            style={[styles.formInput, styles.formNumericInput]}
-                            placeholder="3,000"
-                            placeholderTextColor="#555866"
-                            keyboardType="decimal-pad"
-                            returnKeyType="done"
-                            onSubmitEditing={Keyboard.dismiss}
-                            value={goalMonthlyTarget}
-                            onChangeText={setGoalMonthlyTarget}
-                          />
-                        </View>
-                      </View>
-                      <AppText style={styles.fieldHint}>
-                        Optional monthly amount is auto-reserved from your salary buffer.
-                      </AppText>
-                    </View>
-
-                    <View style={[styles.inputGroup, { marginBottom: 0 }]}>
-                      <AppText style={styles.fieldLabel}>Accent color</AppText>
-                      <View style={styles.colorsRow}>
-                        {COLOR_OPTIONS.map((c) => (
-                          <TouchableOpacity
-                            key={c}
-                            style={[
-                              styles.colorDot,
-                              { backgroundColor: c },
-                              goalColor === c && styles.colorDotActive,
-                            ]}
-                            onPress={() => {
-                              Haptics.selectionAsync().catch(() => {});
-                              setGoalColor(c);
-                            }}
-                          >
-                            {goalColor === c && <Check size={12} color="#101114" strokeWidth={3} />}
-                          </TouchableOpacity>
-                        ))}
-                      </View>
-                    </View>
-                  </View>
-                </View>
-
-                <TouchableOpacity
-                  style={styles.createGoalBtn}
-                  onPress={handleSaveGoal}
-                  activeOpacity={0.85}
-                >
-                  <Check size={16} color="#101114" strokeWidth={2.25} />
-                  <AppText style={styles.createGoalBtnText}>
-                    {editingVault ? 'Save changes' : 'Create savings goal'}
-                  </AppText>
-                </TouchableOpacity>
-              </View>
-            );
-          })() : activeTab === 'accounts' ? (
+          {activeTab === 'accounts' ? (
             <>
               {/* Summary Stats Pill */}
               <View style={styles.summaryBar}>
@@ -1059,9 +722,471 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
             </>
           )}
         </ScrollView>
-        </KeyboardAvoidingView>
 
-        {/* Edit / Add Account Modal */}
+        {/* Save to Goal / Withdraw from Goal Native Liquid Glass Sheet */}
+        <SwipeDownSheet
+          visible={showActionModal}
+          onClose={() => {
+            Keyboard.dismiss();
+            setIsActionAmountFocused(false);
+            setShowActionModal(false);
+          }}
+          heightRatio={actionType === 'deposit' ? 0.78 : 0.68}
+          surfaceTint="rgba(18, 20, 26, 0.94)"
+          containerStyle={{
+            backgroundColor: '#161820',
+            paddingTop: 30,
+            paddingBottom: 0,
+            paddingHorizontal: 0,
+          }}
+        >
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? undefined : 'height'}
+            style={styles.actionSheetShell}
+          >
+            <View style={styles.goalSheetHeader}>
+              <AppText style={styles.sheetHeaderTitle} numberOfLines={1}>
+                {actionType === 'deposit'
+                  ? `Save to ${selectedVault?.name || ''}`
+                  : `Withdraw from ${selectedVault?.name || ''}`}
+              </AppText>
+              <View style={styles.sheetHeaderRightGroup}>
+                {isActionAmountFocused && (
+                  <TouchableOpacity
+                    onPress={() => Keyboard.dismiss()}
+                    style={styles.goalSheetSaveTop}
+                    hitSlop={8}
+                  >
+                    <AppText style={styles.goalSheetSaveTopText}>Done</AppText>
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setIsActionAmountFocused(false);
+                    setShowActionModal(false);
+                  }}
+                  style={styles.sheetCloseCircle}
+                  hitSlop={10}
+                >
+                  <X size={16} color="#B8BDCC" />
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <ScrollView
+              style={styles.scroll}
+              contentContainerStyle={styles.actionSheetScrollContent}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="interactive"
+              automaticallyAdjustKeyboardInsets={false}
+              showsVerticalScrollIndicator={false}
+            >
+              <View style={styles.drillGoalContextCard}>
+                <View style={styles.subSheetEmojiBadge}>
+                  <AppText style={styles.sheetEmoji}>{selectedVault?.emoji}</AppText>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <AppText style={styles.sheetTitle} numberOfLines={1}>
+                    {selectedVault?.name}
+                  </AppText>
+                  <AppText style={styles.sheetSub}>
+                    Saved {sym}{selectedVault?.currentAmount.toLocaleString('en-IN')} of {sym}{selectedVault?.targetAmount.toLocaleString('en-IN')}
+                  </AppText>
+                </View>
+              </View>
+
+              <View style={styles.amountInputContainer}>
+                <AppText style={styles.amountCurrencySymbol}>{sym}</AppText>
+                <TextInput
+                  style={styles.amountInput}
+                  placeholder="0"
+                  placeholderTextColor="#666C7E"
+                  keyboardType="decimal-pad"
+                  inputAccessoryViewID={GOAL_ACTION_TOOLBAR_ID}
+                  value={actionAmount}
+                  onChangeText={setActionAmount}
+                  onFocus={() => setIsActionAmountFocused(true)}
+                  onBlur={() => setIsActionAmountFocused(false)}
+                />
+              </View>
+
+              <View style={styles.presetChipsRow}>
+                {[500, 1000, 2000, 5000].map((amt) => (
+                  <TouchableOpacity
+                    key={amt}
+                    style={styles.presetChip}
+                    onPress={() => {
+                      Haptics.selectionAsync().catch(() => {});
+                      setActionAmount(amt.toString());
+                      Keyboard.dismiss();
+                    }}
+                  >
+                    <AppText style={styles.presetChipText}>+{sym}{amt.toLocaleString('en-IN')}</AppText>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              {liquidAccounts.length > 0 ? (
+                <View style={styles.accountSelectSection}>
+                  <AppText style={styles.accountSelectLabel}>
+                    {actionType === 'deposit' ? 'Deduct from account' : 'Transfer into account'}
+                  </AppText>
+                  <NativeLiquidMenu
+                    title={actionType === 'deposit' ? 'Deduct from account' : 'Transfer into account'}
+                    actions={liquidAccounts.map((account) => ({
+                      id: account.id,
+                      title: account.name,
+                      subLabel: `${sym}${account.balance.toLocaleString('en-IN')}`,
+                      state: sourceAccountId === account.id ? 'on' : 'off',
+                    }))}
+                    onSelect={(accountId) => {
+                      setSourceAccountId(accountId);
+                      Keyboard.dismiss();
+                    }}
+                  >
+                    <View
+                      style={styles.accountSelectTrigger}
+                      accessible
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        selectedSourceAccount
+                          ? `${actionType === 'deposit' ? 'Deduct from' : 'Transfer into'} ${selectedSourceAccount.name}, ${sym}${selectedSourceAccount.balance.toLocaleString('en-IN')}`
+                          : 'Choose an account'
+                      }
+                    >
+                      <View style={styles.accountSelectTriggerCopy}>
+                        <AppText style={styles.accountSelectTriggerName} numberOfLines={1}>
+                          {selectedSourceAccount?.name || 'Choose account'}
+                        </AppText>
+                        {selectedSourceAccount && (
+                          <AppText style={styles.accountSelectTriggerBalance} numberOfLines={1}>
+                            {sym}{selectedSourceAccount.balance.toLocaleString('en-IN')}
+                          </AppText>
+                        )}
+                      </View>
+                      <ChevronDown size={18} color="#A0A5B5" />
+                    </View>
+                  </NativeLiquidMenu>
+                </View>
+              ) : (
+                <AppText style={styles.noLiquidAccountText}>
+                  Add a bank, cash, or wallet account before saving to a goal.
+                </AppText>
+              )}
+
+              {actionType === 'deposit' && (
+                <View style={styles.allocatedMonthCard}>
+                  <View style={{ flex: 1, paddingRight: 12 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 }}>
+                      <CalendarClock size={13} color={expenseColors.accentGreen} strokeWidth={1.75} />
+                      <AppText style={styles.allocatedMonthTitle}>Budget cycle allocation</AppText>
+                    </View>
+                    <AppText style={styles.allocatedMonthSubtitle}>
+                      {allocateDepositToNextMonth
+                        ? `Counts toward ${nextCalMonthKey} buffer`
+                        : `Counts toward ${currentCalMonthKey} (this month)`}
+                    </AppText>
+                  </View>
+                  <Switch
+                    value={allocateDepositToNextMonth}
+                    onValueChange={(val) => {
+                      Haptics.selectionAsync().catch(() => {});
+                      setAllocateDepositToNextMonth(val);
+                    }}
+                    trackColor={{ false: '#2B2E3D', true: expenseColors.accentGreen }}
+                    thumbColor="#FFFFFF"
+                  />
+                </View>
+              )}
+            </ScrollView>
+
+            <View
+              style={[
+                styles.stickyFooter,
+                {
+                  paddingBottom: isActionAmountFocused
+                    ? 12
+                    : Math.max(insets.bottom, 16),
+                },
+              ]}
+            >
+              <TouchableOpacity
+                style={[
+                  Platform.OS === 'ios' && isGlassEffectAPIAvailable()
+                    ? styles.stickyCtaGlassTouch
+                    : [
+                        styles.confirmActionBtn,
+                        { backgroundColor: selectedVault?.color || expenseColors.accentPeach },
+                      ],
+                  liquidAccounts.length === 0 && styles.confirmActionBtnDisabled,
+                ]}
+                onPress={handleConfirmAction}
+                activeOpacity={0.85}
+                disabled={liquidAccounts.length === 0}
+                accessibilityState={{ disabled: liquidAccounts.length === 0 }}
+              >
+                {Platform.OS === 'ios' && isGlassEffectAPIAvailable() ? (
+                  <GlassView
+                    style={[styles.confirmActionBtn, styles.stickyCtaGlass]}
+                    isInteractive={liquidAccounts.length > 0}
+                    glassEffectStyle="regular"
+                    colorScheme="dark"
+                    tintColor={selectedVault?.color || expenseColors.accentPeach}
+                  >
+                    <PiggyBank size={17} color="#101114" strokeWidth={2} />
+                    <AppText style={styles.confirmActionBtnText}>
+                      {actionType === 'deposit' ? `Save to ${selectedVault?.name}` : 'Confirm withdrawal'}
+                    </AppText>
+                  </GlassView>
+                ) : (
+                  <>
+                    <PiggyBank size={17} color="#101114" strokeWidth={2} />
+                    <AppText style={styles.confirmActionBtnText}>
+                      {actionType === 'deposit' ? `Save to ${selectedVault?.name}` : 'Confirm withdrawal'}
+                    </AppText>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+          </KeyboardAvoidingView>
+          <KeyboardDoneToolbar nativeID={GOAL_ACTION_TOOLBAR_ID} />
+        </SwipeDownSheet>
+
+        {/* Create / Edit Savings Goal Native Liquid Glass Sheet */}
+        <SwipeDownSheet
+          visible={showNewGoalModal}
+          onClose={() => {
+            Keyboard.dismiss();
+            setShowNewGoalModal(false);
+            setEditingVault(null);
+          }}
+          heightRatio={0.86}
+          surfaceTint="rgba(16, 17, 22, 0.92)"
+          containerStyle={{
+            backgroundColor: '#101114',
+            paddingTop: 30,
+            paddingBottom: 0,
+            paddingHorizontal: 0,
+          }}
+        >
+          {(() => {
+            const parsedTarget = parseFloat(goalTarget) || 0;
+            const parsedMonthly = parseFloat(goalMonthlyTarget) || 0;
+            const savedNow = editingVault?.currentAmount || 0;
+            const previewPct = parsedTarget > 0 ? Math.min(Math.round((savedNow / parsedTarget) * 100), 100) : 0;
+            return (
+              <KeyboardAvoidingView
+                behavior={Platform.OS === 'ios' ? undefined : 'height'}
+                style={styles.goalSheetShell}
+              >
+                <View style={styles.goalSheetHeader}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setShowNewGoalModal(false);
+                      setEditingVault(null);
+                    }}
+                    style={styles.sheetCloseCircle}
+                    hitSlop={10}
+                  >
+                    <X size={16} color="#A0A5B5" />
+                  </TouchableOpacity>
+                  <AppText style={styles.drillHeaderTitle} numberOfLines={1}>
+                    {editingVault ? 'Edit savings goal' : 'Create savings goal'}
+                  </AppText>
+                  <TouchableOpacity
+                    onPress={handleSaveGoal}
+                    style={styles.goalSheetSaveTop}
+                    hitSlop={8}
+                  >
+                    <AppText style={styles.goalSheetSaveTopText}>Save</AppText>
+                  </TouchableOpacity>
+                </View>
+
+                <ScrollView
+                  style={styles.scroll}
+                  contentContainerStyle={[styles.scrollContent, { paddingBottom: 24 }]}
+                  keyboardShouldPersistTaps="handled"
+                  keyboardDismissMode="interactive"
+                  automaticallyAdjustKeyboardInsets={false}
+                  showsVerticalScrollIndicator={false}
+                >
+                  <View style={styles.drillFormBody}>
+                    {/* Live Goal Preview Card */}
+                    <View style={styles.goalPreviewCard}>
+                      <View style={styles.goalTopRow}>
+                        <View style={styles.goalEmojiBox}>
+                          <AppText style={styles.goalEmojiText}>{goalEmoji}</AppText>
+                        </View>
+                        <View style={styles.goalInfoCol}>
+                          <AppText style={styles.goalName} numberOfLines={1}>
+                            {goalName.trim() || 'Goal name'}
+                          </AppText>
+                          <AppText style={styles.goalTargetText} numberOfLines={1}>
+                            {parsedMonthly > 0
+                              ? `${sym}${parsedMonthly.toLocaleString('en-IN')}/mo reserved`
+                              : parsedTarget > 0
+                              ? `${sym}${savedNow.toLocaleString('en-IN')} / ${sym}${parsedTarget.toLocaleString('en-IN')}`
+                              : 'Set a target amount'}
+                          </AppText>
+                        </View>
+                        <View style={[styles.goalPctPill, { backgroundColor: `${goalColor}20` }]}>
+                          <AppText style={[styles.goalPctText, { color: goalColor }]}>
+                            {previewPct}%
+                          </AppText>
+                        </View>
+                      </View>
+                      <View style={[styles.progressBarTrack, { marginBottom: 0 }]}>
+                        <View
+                          style={[
+                            styles.progressBarFill,
+                            { width: `${previewPct}%`, backgroundColor: goalColor },
+                          ]}
+                        />
+                      </View>
+                    </View>
+
+                    {/* Grouped Matte Form Card */}
+                    <View style={styles.goalFormCard}>
+                      <View style={styles.inputGroup}>
+                        <AppText style={styles.fieldLabel}>Icon</AppText>
+                        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 2 }}>
+                          {EMOJI_OPTIONS.map((e) => (
+                            <TouchableOpacity
+                              key={e}
+                              style={[styles.emojiPickItem, goalEmoji === e && styles.emojiPickItemActive]}
+                              onPress={() => {
+                                Haptics.selectionAsync().catch(() => {});
+                                setGoalEmoji(e);
+                              }}
+                            >
+                              <AppText style={styles.emojiPickText}>{e}</AppText>
+                            </TouchableOpacity>
+                          ))}
+                        </ScrollView>
+                      </View>
+
+                      <View style={styles.inputGroup}>
+                        <AppText style={styles.fieldLabel}>Goal name</AppText>
+                        <TextInput
+                          style={styles.formInput}
+                          placeholder="e.g. Emergency Fund, Goa Trip, MacBook"
+                          placeholderTextColor="#555866"
+                          value={goalName}
+                          returnKeyType="next"
+                          onChangeText={setGoalName}
+                        />
+                      </View>
+
+                      {/* 50-50 Target & Monthly Contribution Row */}
+                      <View style={styles.inputGroup}>
+                        <View style={styles.goalFormHalfRow}>
+                          <View style={styles.goalFormHalfCol}>
+                            <AppText style={styles.fieldLabel}>Target ({sym})</AppText>
+                            <TextInput
+                              style={[styles.formInput, styles.formNumericInput]}
+                              placeholder="50,000"
+                              placeholderTextColor="#555866"
+                              keyboardType="decimal-pad"
+                              inputAccessoryViewID={GOAL_FORM_TOOLBAR_ID}
+                              value={goalTarget}
+                              onChangeText={setGoalTarget}
+                            />
+                          </View>
+                          <View style={styles.goalFormHalfCol}>
+                            <AppText style={styles.fieldLabel}>Monthly ({sym})</AppText>
+                            <TextInput
+                              style={[styles.formInput, styles.formNumericInput]}
+                              placeholder="3,000"
+                              placeholderTextColor="#555866"
+                              keyboardType="decimal-pad"
+                              inputAccessoryViewID={GOAL_FORM_TOOLBAR_ID}
+                              value={goalMonthlyTarget}
+                              onChangeText={setGoalMonthlyTarget}
+                            />
+                          </View>
+                        </View>
+                        <AppText style={styles.fieldHint}>
+                          Optional monthly amount is auto-reserved from your salary buffer.
+                        </AppText>
+                      </View>
+
+                      <View style={[styles.inputGroup, { marginBottom: 0 }]}>
+                        <AppText style={styles.fieldLabel}>Accent color</AppText>
+                        <View style={styles.colorsRow}>
+                          {COLOR_OPTIONS.map((c) => (
+                            <TouchableOpacity
+                              key={c}
+                              style={[
+                                styles.colorDot,
+                                { backgroundColor: c },
+                                goalColor === c && styles.colorDotActive,
+                              ]}
+                              onPress={() => {
+                                Haptics.selectionAsync().catch(() => {});
+                                setGoalColor(c);
+                              }}
+                            >
+                              {goalColor === c && <Check size={12} color="#101114" strokeWidth={3} />}
+                            </TouchableOpacity>
+                          ))}
+                        </View>
+                      </View>
+                    </View>
+                  </View>
+                </ScrollView>
+
+                <View
+                  style={[
+                    styles.stickyFooter,
+                    {
+                      paddingBottom:
+                        Platform.OS === 'ios'
+                          ? Math.max(insets.bottom, 12)
+                          : Math.max(insets.bottom, 14),
+                    },
+                  ]}
+                >
+                  <TouchableOpacity
+                    style={
+                      Platform.OS === 'ios' && isGlassEffectAPIAvailable()
+                        ? styles.stickyCtaGlassTouch
+                        : styles.createGoalBtn
+                    }
+                    onPress={handleSaveGoal}
+                    activeOpacity={0.85}
+                  >
+                    {Platform.OS === 'ios' && isGlassEffectAPIAvailable() ? (
+                      <GlassView
+                        style={[styles.createGoalBtn, styles.stickyCtaGlass]}
+                        isInteractive={true}
+                        glassEffectStyle="regular"
+                        colorScheme="dark"
+                        tintColor={expenseColors.accentPeach}
+                      >
+                        <Check size={16} color="#101114" strokeWidth={2.25} />
+                        <AppText style={styles.createGoalBtnText}>
+                          {editingVault ? 'Save changes' : 'Create savings goal'}
+                        </AppText>
+                      </GlassView>
+                    ) : (
+                      <>
+                        <Check size={16} color="#101114" strokeWidth={2.25} />
+                        <AppText style={styles.createGoalBtnText}>
+                          {editingVault ? 'Save changes' : 'Create savings goal'}
+                        </AppText>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                </View>
+                <KeyboardDoneToolbar nativeID={GOAL_FORM_TOOLBAR_ID} />
+              </KeyboardAvoidingView>
+            );
+          })()}
+        </SwipeDownSheet>
+
+        {/* Edit / Add Account Sheet */}
         <EditAccountModal
           visible={showEditModal}
           account={selectedAccountForEdit}
@@ -1150,6 +1275,16 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.07)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  addBtnGlassTouch: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    overflow: 'hidden',
+  },
+  addBtnGlass: {
+    backgroundColor: 'transparent',
+    borderWidth: 0,
   },
   scroll: {
     flex: 1,
@@ -1627,10 +1762,84 @@ const styles = StyleSheet.create({
   },
 
   // In-Sheet Drill-In Views
-  drillContainer: {
+  actionSheetShell: {
     flex: 1,
+    backgroundColor: 'transparent',
+  },
+  goalSheetShell: {
+    flex: 1,
+    backgroundColor: 'transparent',
+  },
+  actionSheetScrollContent: {
+    paddingHorizontal: 18,
+    paddingTop: 14,
+    paddingBottom: 20,
+    gap: 14,
+  },
+  sheetHeaderRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  drillContainer: {
+    gap: 14,
+  },
+  stickyFooter: {
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    backgroundColor: 'transparent',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  sheetTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 18,
+    gap: 10,
+  },
+  sheetHeaderTitle: {
+    flex: 1,
+    color: '#EDEDED',
+    fontSize: 17,
+    fontWeight: '700',
+  },
+  sheetCloseCircle: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  goalSheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.06)',
+    gap: 10,
+  },
+  goalSheetSaveTop: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(248, 177, 149, 0.16)',
+  },
+  goalSheetSaveTopText: {
+    color: expenseColors.accentPeach,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  stickyCtaGlassTouch: {
+    borderRadius: 14,
+    overflow: 'hidden',
+  },
+  stickyCtaGlass: {
+    backgroundColor: 'transparent',
+    overflow: 'hidden',
   },
   drillFormBody: {
     gap: 14,
@@ -1691,7 +1900,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: '#171920',
     borderRadius: 16,
-    paddingVertical: 18,
+    paddingVertical: 14,
     paddingHorizontal: 20,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.07)',

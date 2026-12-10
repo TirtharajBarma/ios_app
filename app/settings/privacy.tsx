@@ -8,13 +8,11 @@ import {
   Platform,
   Alert,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   ChevronLeft,
   Fingerprint,
-  BarChart2,
-  AlertTriangle,
   ShieldCheck,
   Database,
   Eye,
@@ -91,8 +89,6 @@ export default function PrivacyScreen() {
   const insets = useSafeAreaInsets();
   const {
     faceIdEnabled, setFaceIdEnabled,
-    analyticsEnabled, setAnalyticsEnabled,
-    crashReportsEnabled, setCrashReportsEnabled,
   } = useSettingsStore();
 
   const [hasHardware, setHasHardware] = useState(false);
@@ -204,7 +200,7 @@ export default function PrivacyScreen() {
             100% Private, On-Device Financial Intelligence
           </AppText>
           <AppText variant="footnote" color={colors.textMuted} style={{ lineHeight: 18 }}>
-            Cashveil processes and stores your bank statements, account balances, transaction records, and personal budgets exclusively on your device. We do not operate remote servers for financial storage.
+            Cashveil processes and stores your bank statements, account balances, transaction records, and personal budgets exclusively on your device. There is no Cashveil cloud account, sharing service, analytics service, or remote financial database.
           </AppText>
         </View>
 
@@ -242,9 +238,9 @@ export default function PrivacyScreen() {
                 <WifiOff size={16} color="#A9DFBF" />
               </View>
               <View style={{ flex: 1 }}>
-                <AppText variant="footnote" weight="600" color={colors.white}>Zero Financial Telemetry</AppText>
+                <AppText variant="footnote" weight="600" color={colors.white}>No Cashveil Financial Telemetry</AppText>
                 <AppText variant="caption2" color={colors.textMuted} style={{ marginTop: 2, lineHeight: 16 }}>
-                  Financial data is never transmitted across the network. All expense analytics and budgets run entirely offline.
+                  Cashveil does not upload your ledger to a Cashveil server. Expense analytics and budgets run locally; an amount is shared only if you explicitly use an external share action.
                 </AppText>
               </View>
             </View>
@@ -256,9 +252,9 @@ export default function PrivacyScreen() {
                 <Globe size={16} color="#FF9D66" />
               </View>
               <View style={{ flex: 1 }}>
-                <AppText variant="footnote" weight="600" color={colors.white}>Selective Network Use (Exchange Rates)</AppText>
+                <AppText variant="footnote" weight="600" color={colors.white}>Selective Network Use</AppText>
                 <AppText variant="caption2" color={colors.textMuted} style={{ marginTop: 2, lineHeight: 16 }}>
-                  Internet is only required for fetching public currency exchange rate tables. Currency conversion math is computed locally without transmitting transaction amounts.
+                  Network access can be used for Gmail import, public exchange rates, subscription website icons, and Expo update checks. If you choose WhatsApp sharing, the selected message is handed to WhatsApp or its web fallback.
                 </AppText>
               </View>
             </View>
@@ -279,38 +275,13 @@ export default function PrivacyScreen() {
           </View>
         </View>
 
-        {/* Optional Diagnostics */}
-        <View>
-          <AppText variant="footnote" weight="700" color={colors.textMuted} style={styles.sectionLabel}>
-            OPTIONAL DIAGNOSTICS
-          </AppText>
-          <View style={styles.sectionCard}>
-            <ToggleRow
-              icon={<BarChart2 size={18} color="#fff" />}
-              iconBg="#C4A7E7"
-              label="Usage Analytics"
-              description="Share anonymous navigation metrics to improve the UI"
-              statusText={analyticsEnabled ? "Active (Anonymous UI telemetry)" : "Paused"}
-              statusColor={analyticsEnabled ? colors.success : colors.textMuted}
-              value={analyticsEnabled}
-              onChange={async (v) => { await setAnalyticsEnabled(v); }}
-            />
-            <View style={styles.separator} />
-            <ToggleRow
-              icon={<AlertTriangle size={18} color="#fff" />}
-              iconBg="#F8A888"
-              label="Crash Reports"
-              description="Automatically send crash logs for app stability"
-              statusText={crashReportsEnabled ? "Active (Crash reporting)" : "Paused"}
-              statusColor={crashReportsEnabled ? colors.success : colors.textMuted}
-              value={crashReportsEnabled}
-              onChange={async (v) => { await setCrashReportsEnabled(v); }}
-            />
-          </View>
-          <AppText variant="caption2" color={colors.textMuted} style={styles.footnote}>
-            Analytics and crash reports never include transaction details, account numbers, notes, or balances.
-          </AppText>
-        </View>
+        <TouchableOpacity
+          onPress={() => router.push("/settings/privacy-policy" as Href)}
+          style={styles.policyButton}
+          activeOpacity={0.75}
+        >
+          <AppText variant="footnote" weight="700" color={colors.accent}>Read Privacy Policy</AppText>
+        </TouchableOpacity>
 
         {/* Brand Footer */}
         <View style={{ alignItems: "center", marginTop: spacing[12], marginBottom: spacing[8] }}>
@@ -383,5 +354,6 @@ const styles = StyleSheet.create({
   separator: { height: 0.5, backgroundColor: "rgba(255, 255, 255, 0.06)", marginLeft: 64 },
   separatorNoMargin: { height: 0.5, backgroundColor: "rgba(255, 255, 255, 0.06)" },
   footnote: { marginTop: spacing[8], paddingHorizontal: spacing[4], lineHeight: 16 },
+  policyButton: { alignItems: "center", paddingVertical: spacing[8] },
   dataRow: { flexDirection: "row", alignItems: "flex-start", gap: spacing[12] },
 });

@@ -17,10 +17,12 @@ import {
   Pressable,
   View,
   ActivityIndicator,
+  Platform,
   type ViewStyle,
   type PressableProps,
   type StyleProp,
 } from "react-native";
+import { GlassView, isGlassEffectAPIAvailable } from "expo-glass-effect";
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -41,7 +43,7 @@ import type { ReactNode } from "react";
 
 // ─── Variant styles ────────────────────────────────────────────────
 
-type ButtonVariant = "primary" | "secondary" | "outline" | "ghost" | "danger";
+type ButtonVariant = "primary" | "secondary" | "outline" | "ghost" | "danger" | "glass" | "glassProminent";
 
 interface VariantTokens {
   bg: string;
@@ -55,6 +57,8 @@ const variantStyles: Record<ButtonVariant, VariantTokens> = {
   outline: { bg: "transparent", text: colors.accent, border: colors.accent },
   ghost: { bg: "transparent", text: colors.textSecondary },
   danger: { bg: colors.danger, text: colors.white },
+  glass: { bg: "rgba(255,255,255,0.1)", text: colors.textPrimary, border: "rgba(255,255,255,0.16)" },
+  glassProminent: { bg: colors.accent, text: colors.white },
 };
 
 // ─── Size tokens ────────────────────────────────────────────────────
@@ -162,19 +166,48 @@ const AppButton = forwardRef<View, AppButtonProps>(function AppButton(
     [isDisabled, onPress],
   );
 
+  const isGlassVariant = variant === "glass" || variant === "glassProminent";
+  const useNativeGlass =
+    isGlassVariant && Platform.OS === "ios" && isGlassEffectAPIAvailable();
+
   const wrapperStyle: ViewStyle = {
-    backgroundColor: isDisabled ? colors.surfaceSecondary : v.bg,
+    backgroundColor: useNativeGlass ? "transparent" : isDisabled ? colors.surfaceSecondary : v.bg,
     borderRadius: s.radius,
-    borderWidth: v.border ? 1 : 0,
+    borderWidth: useNativeGlass ? 0 : v.border ? 1 : 0,
     borderColor: v.border,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: s.paddingV,
-    paddingHorizontal: s.paddingH,
+    paddingVertical: useNativeGlass ? 0 : s.paddingV,
+    paddingHorizontal: useNativeGlass ? 0 : s.paddingH,
     opacity: isDisabled ? 0.5 : 1,
+    overflow: useNativeGlass ? "hidden" : undefined,
     ...shadows.small.native,
   };
+
+  const buttonBody = loading ? (
+    <ActivityIndicator color={v.text} size="small" />
+  ) : (
+    <>
+      {leftIcon && (
+        <View style={{ marginRight: s.iconGap }}>{leftIcon}</View>
+      )}
+      {typeof children === "string" ? (
+        <AppText
+          variant={s.fontSize}
+          weight="600"
+          color={v.text}
+        >
+          {children}
+        </AppText>
+      ) : (
+        children
+      )}
+      {rightIcon && (
+        <View style={{ marginLeft: s.iconGap }}>{rightIcon}</View>
+      )}
+    </>
+  );
 
   return (
     <AnimatedPressable
@@ -187,28 +220,26 @@ const AppButton = forwardRef<View, AppButtonProps>(function AppButton(
       accessibilityRole="button"
       {...rest}
     >
-      {loading ? (
-        <ActivityIndicator color={v.text} size="small" />
+      {useNativeGlass ? (
+        <GlassView
+          glassEffectStyle="regular"
+          colorScheme="dark"
+          isInteractive={!isDisabled}
+          tintColor={variant === "glassProminent" ? colors.accent : undefined}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            paddingVertical: s.paddingV,
+            paddingHorizontal: s.paddingH,
+            borderRadius: s.radius,
+            overflow: "hidden",
+          }}
+        >
+          {buttonBody}
+        </GlassView>
       ) : (
-        <>
-          {leftIcon && (
-            <View style={{ marginRight: s.iconGap }}>{leftIcon}</View>
-          )}
-          {typeof children === "string" ? (
-            <AppText
-              variant={s.fontSize}
-              weight="600"
-              color={v.text}
-            >
-              {children}
-            </AppText>
-          ) : (
-            children
-          )}
-          {rightIcon && (
-            <View style={{ marginLeft: s.iconGap }}>{rightIcon}</View>
-          )}
-        </>
+        buttonBody
       )}
     </AnimatedPressable>
   );

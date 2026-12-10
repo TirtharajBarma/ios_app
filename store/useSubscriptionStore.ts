@@ -12,7 +12,6 @@ import AsyncStorage from "@/utils/storage";
 import { getExchangeRates, convertCurrency } from "@/utils/currency";
 import { triggerAutoBackup } from "@/utils/backup";
 import { computeSavings, type SavingsResult } from "@/utils/savings";
-import { pushSharedSubscription, syncSharedSubscriptions } from "@/utils/sync";
 import { logAction, logWarn, logException, logInfo } from "@/utils/auditLog";
 
 export interface VaultState {
@@ -46,9 +45,6 @@ interface SubscriptionState {
   updateReminderDaysForDefaultTiming: (prevDays: number, newDays: number) => Promise<void>;
   importSubscriptions: (importedSubs: NewSubscriptionInput[]) => Promise<void>;
   clearAllSubscriptions: () => Promise<void>;
-  /** Pull shared subscriptions from Supabase and refresh local state. */
-  syncGroup: () => Promise<void>;
-
   // Compatibility aliases
   load: () => Promise<void>;
   add: (input: NewSubscriptionInput) => Promise<Subscription>;
@@ -499,7 +495,6 @@ export const useSubscriptionStore = create<SubscriptionState>((set, get) => ({
     scheduleReminder(sub).catch(() => {});
     triggerAutoBackup(currentSubscriptions).catch(() => {});
     refreshVault(currentSubscriptions).then((vault) => set({ vault }));
-    pushSharedSubscription(sub).catch(() => {});
     logAction('subscription', `Added subscription: ${sub.name}`, { id: sub.id, price: sub.price, currency: sub.currency, billingCycle: sub.rawBillingCycle });
     return sub;
   },
@@ -508,14 +503,12 @@ export const useSubscriptionStore = create<SubscriptionState>((set, get) => ({
     await db.initializeDatabase();
     await db.updateSubscription(id, input);
     let updatedSub: Subscription | undefined;
-    let prevGroupId: string | undefined;
     let currentSubscriptions: Subscription[] = [];
     let wasPaused = false;
     set((state) => {
       const idx = state.subscriptions.findIndex((s) => s.id === id);
       if (idx === -1) return state;
       const updated = [...state.subscriptions];
-      prevGroupId = updated[idx].sharedGroupId ?? undefined;
       wasPaused = Boolean(updated[idx].isPaused);
       updated[idx] = {
         ...updated[idx],
@@ -597,10 +590,6 @@ export const useSubscriptionStore = create<SubscriptionState>((set, get) => ({
     }
     triggerAutoBackup(currentSubscriptions).catch(() => {});
     refreshVault(currentSubscriptions).then((vault) => set({ vault }));
-    // `prevGroupId` ensures unsharing/re-targeting a sub deletes the remote
-    // copy in the group it was actually shared to, never just the first group.
-    if (updatedSub) pushSharedSubscription(updatedSub, prevGroupId).catch(() => {});
-
     const changes = Object.keys(input ?? {});
     logAction('subscription', `Updated subscription: ${updatedSub?.name || id}`, { id, changes, price: updatedSub?.price });
 
@@ -651,7 +640,6 @@ export const useSubscriptionStore = create<SubscriptionState>((set, get) => ({
     } catch (e) {
       console.warn('Failed to unlink ledger transactions from removed subscription:', e);
     }
-    if (removed?.isShared) pushSharedSubscription({ ...removed, isShared: false }).catch(() => {});
     logAction('subscription', `Removed subscription: ${removed?.name || id}`, { id, price: removed?.price });
   },
 
@@ -813,19 +801,6 @@ export const useSubscriptionStore = create<SubscriptionState>((set, get) => ({
 
   refresh: async () => {
     await get().loadSubscriptions();
-  },
-
-  syncGroup: async () => {
-    try {
-      const changed = await syncSharedSubscriptions();
-      if (changed > 0) {
-        await get().refresh();
-      }
-      logInfo('sync', `Shared group sync completed`, { changed });
-    } catch (err) {
-      logException('sync', 'Shared group sync failed', err);
-      throw err;
-    }
   },
 
   clearAllSubscriptions: async () => {

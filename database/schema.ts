@@ -38,8 +38,9 @@ export interface DbSubscription {
   logoImage?: string | null;
   serviceId?: string | null;
   brandVariant?: string | null;
-  isShared?: number; // 0 = not shared, 1 = shared with group
-  sharedGroupId?: string | null; // which group this sub is shared into
+  // Legacy columns retained so existing databases migrate safely. Sharing is disabled.
+  isShared?: number;
+  sharedGroupId?: string | null;
 
   createdAt: string;       // ISO Date String
   updatedAt: string;       // ISO Date String

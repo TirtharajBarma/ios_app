@@ -2,12 +2,10 @@ import React, { useState, useEffect } from 'react';
 import {
   View,
   StyleSheet,
-  Modal,
   TouchableOpacity,
-  TouchableWithoutFeedback,
 } from 'react-native';
 import { ChevronLeft, ChevronRight, X, Calendar as CalendarIcon } from 'lucide-react-native';
-import { AppText } from '@/components/ui';
+import { AppText, SwipeDownSheet } from '@/components/ui';
 import { expenseColors } from '@/constants/expenseColors';
 
 interface DatePickerModalProps {
@@ -98,17 +96,13 @@ export const DatePickerModal: React.FC<DatePickerModalProps> = ({
   };
 
   return (
-    <Modal
+    <SwipeDownSheet
       visible={visible}
-      transparent
-      statusBarTranslucent={true}
-      animationType="fade"
-      onRequestClose={onClose}
+      onClose={onClose}
+      fitToContents
+      containerStyle={{ backgroundColor: '#1A1D23', paddingTop: 28, paddingBottom: 24, paddingHorizontal: 18 }}
     >
-      <TouchableWithoutFeedback onPress={onClose}>
-        <View style={styles.overlay}>
-          <TouchableWithoutFeedback>
-            <View style={styles.modalCard}>
+      <View style={styles.sheetContent}>
               {/* Header */}
               <View style={styles.headerRow}>
                 <View style={styles.titleWithIcon}>
@@ -192,30 +186,14 @@ export const DatePickerModal: React.FC<DatePickerModalProps> = ({
                   <AppText style={styles.quickBtnText}>Next Month</AppText>
                 </TouchableOpacity>
               </View>
-            </View>
-          </TouchableWithoutFeedback>
-        </View>
-      </TouchableWithoutFeedback>
-    </Modal>
+      </View>
+    </SwipeDownSheet>
   );
 };
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-  },
-  modalCard: {
+  sheetContent: {
     width: '100%',
-    maxWidth: 360,
-    backgroundColor: '#1A1D23',
-    borderRadius: 20,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
   headerRow: {
     flexDirection: 'row',
