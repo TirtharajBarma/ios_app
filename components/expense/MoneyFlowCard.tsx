@@ -1,12 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { View, StyleSheet, TouchableOpacity, Modal, Pressable } from 'react-native';
 import { BlurView } from 'expo-blur';
-import { ArrowDownLeft, ArrowUpRight, TrendingUp, Sparkles, Flame, X, Shield } from 'lucide-react-native';
+import { ArrowDownLeft, ArrowUpRight, TrendingUp, Sparkles, Flame, X } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { AppText } from '@/components/ui';
 import { useExpenseStore, isInMonth, monthKeyToYearMonth } from '@/store/useExpenseStore';
 import { useSubscriptionStore } from '@/store/useSubscriptionStore';
-import { isFixedCommitmentCategory } from '@/utils/coachInsight';
 import { buildExpenseIntelligence } from '@/utils/expenseIntelligence';
 import { useShallow } from 'zustand/react/shallow';
 import { expenseColors } from '@/constants/expenseColors';
@@ -198,62 +197,11 @@ export const MoneyFlowCard: React.FC = () => {
     ? Math.max(0, Math.round(intel.safeToSpend.today))
     : 0;
 
-  // Streak Calculation
-  const streakDays = useMemo(() => {
-    const now = new Date();
-    const { year: curY, month: curM } = monthKeyToYearMonth(selectedMonth);
-    const isCur = curY === now.getFullYear() && curM === now.getMonth();
-    // A month that has not started has no streak
-    if (curY * 12 + curM > now.getFullYear() * 12 + now.getMonth()) return 0;
-    const daysInSelMonth = new Date(curY, curM + 1, 0).getDate();
-    const currentDay = isCur ? now.getDate() : daysInSelMonth;
-    if (currentDay < 1) return 0;
-
-    const dailySpendMap: Record<number, number> = {};
-    for (let d = 1; d <= currentDay; d++) {
-      dailySpendMap[d] = 0;
-    }
-
-    let anyExpense = false;
-    transactions
-      .filter((t) => {
-        if (t.type !== 'expense' || t.categoryId === 'cat_debt_repayment') return false;
-        const cat = categories.find((c) => c.id === t.categoryId);
-        if (isFixedCommitmentCategory(cat)) return false;
-        return true;
-      })
-      .forEach((t) => {
-        const parts = t.date.match(/^(\d{4})-(\d{2})-(\d{2})/);
-        if (parts) {
-          const y = parseInt(parts[1], 10);
-          const m = parseInt(parts[2], 10) - 1;
-          const day = parseInt(parts[3], 10);
-          if (m === curM && y === curY) {
-            anyExpense = true;
-            dailySpendMap[day] = (dailySpendMap[day] || 0) + (t.split ? t.split.yourShare : t.amount);
-          }
-        }
-      });
-    // Nothing logged this month: an empty month is not a "discipline streak"
-    if (!anyExpense) return 0;
-
-    let streak = 0;
-    if (averageDailyLimit <= 0) return 0;
-    for (let day = currentDay; day >= 1; day--) {
-      const daySpend = dailySpendMap[day] || 0;
-      if (daySpend <= averageDailyLimit * 1.25) {
-        streak++;
-      } else {
-        break;
-      }
-    }
-    return streak;
-  }, [transactions, selectedMonth, averageDailyLimit]);
-
-  const isPacingDanger =
-    effectiveBudget > 0 &&
-    (totalSpent >= effectiveBudget ||
-      (daysRemaining > 0 && safeDailyPace < Math.max(50, averageDailyLimit * 0.4)));
+  // The intelligence model owns streak eligibility. It excludes the current
+  // in-progress day and never celebrates an everyday streak while the full
+  // monthly plan is forecast to be unhealthy.
+  const streakDays = intel.budgetHealth.status === 'on_track' ? intel.habit.everydayStreak : 0;
+  const isPacingDanger = effectiveBudget > 0 && intel.budgetHealth.status !== 'on_track';
   const showStreakPill = streakDays > 0 && !isPacingDanger;
 
   return (
@@ -277,7 +225,7 @@ export const MoneyFlowCard: React.FC = () => {
             }}
           >
             <Flame size={12} color="#FF9D66" />
-            <AppText style={styles.streakPillText}>{streakDays}d streak</AppText>
+            <AppText style={styles.streakPillText}>{streakDays} calm days</AppText>
           </TouchableOpacity>
         ) : isCurMonth && daysRemaining > 0 ? (
           <View style={styles.daysLeftPill}>
@@ -414,7 +362,7 @@ export const MoneyFlowCard: React.FC = () => {
             <AppText style={styles.modalHeroValue}>
               {streakDays} {streakDays === 1 ? 'Day' : 'Days'}
             </AppText>
-            <AppText style={styles.modalHeroSub}>Budget Discipline Streak</AppText>
+            <AppText style={styles.modalHeroSub}>Everyday-Spend Rhythm</AppText>
 
             {/* Formula & Calculation Breakdown Card */}
             <View style={styles.breakdownCard}>
@@ -429,9 +377,9 @@ export const MoneyFlowCard: React.FC = () => {
 
               <View style={styles.breakdownRow}>
                 <View>
-                  <AppText style={styles.breakdownLabel}>Day-1 Baseline Target</AppText>
+                  <AppText style={styles.breakdownLabel}>Starting daily plan</AppText>
                   <AppText style={styles.breakdownFormula}>
-                    {effectiveBudget > 0 ? `${sym} ${effectiveBudget.toLocaleString('en-IN')} ÷ ${daysInSelectedMonth} days` : 'Default baseline'}
+                    {effectiveBudget > 0 ? `${sym} ${effectiveBudget.toLocaleString('en-IN')} ÷ ${daysInSelectedMonth} calendar days` : 'Default baseline'}
                   </AppText>
                 </View>
                 <AppText style={styles.breakdownVal}>
@@ -443,11 +391,11 @@ export const MoneyFlowCard: React.FC = () => {
 
               <View style={styles.breakdownRow}>
                 <View>
-                  <AppText style={styles.breakdownLabel}>Today's Safe Pace</AppText>
+                  <AppText style={styles.breakdownLabel}>Safe to spend today</AppText>
                   <AppText style={styles.breakdownFormula}>
                     {isCurMonth && safeDailyPace > 0
-                      ? `${daysRemaining} days left • bills reserved`
-                      : 'Active month pace'}
+                      ? `After bills • ${intel.safeToSpend.daysIncludingToday} days incl today`
+                      : 'Active month allowance'}
                   </AppText>
                 </View>
                 <AppText style={styles.breakdownValHighlight}>
@@ -461,8 +409,8 @@ export const MoneyFlowCard: React.FC = () => {
             {/* Explanatory Rule Note */}
             <AppText style={styles.modalFooterNote}>
               {isCurMonth && safeDailyPace > 0 && safeDailyPace < averageDailyLimit
-                ? `You've kept a ${streakDays}-day streak of disciplined daily spending! Earlier expenses used most of this month's budget, so aim for ${sym} ${safeDailyPace.toLocaleString('en-IN')}/day to keep your streak and budget intact.`
-                : `Each consecutive day your total spending stays under ${sym} ${Math.round(averageDailyLimit * 1.25).toLocaleString('en-IN')} adds +1 to your streak. Spending over this limit resets it.`}
+                ? `After today's spending, ${sym} ${Math.round(intel.safeToSpend.dailyPace).toLocaleString('en-IN')}/day is your sustainable pace from tomorrow. Today's remaining allowance is ${sym} ${safeDailyPace.toLocaleString('en-IN')}.`
+                : `Every completed day your everyday spending stays under ${sym} ${Math.round(intel.habit.everydayTarget).toLocaleString('en-IN')} extends this rhythm. Fixed bills are tracked separately, and the monthly plan must stay healthy.`}
             </AppText>
 
             {/* Action Button */}

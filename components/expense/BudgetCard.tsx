@@ -258,7 +258,7 @@ export const BudgetCard: React.FC = () => {
   const currentDay = isCurrentMonth ? now.getDate() : isPastMonth ? daysInMonth : 0;
   const daysRemaining = isCurrentMonth ? Math.max(1, daysInMonth - currentDay + 1) : isPastMonth ? 0 : daysInMonth;
 
-  // Use the unified intelligence model so Home Budget & Outlook always show the exact same daily limit
+  // Use the unified intelligence model so Home Budget & Outlook share the same allowance and forecast.
   const intel = useMemo(
     () =>
       buildExpenseIntelligence({
@@ -278,6 +278,7 @@ export const BudgetCard: React.FC = () => {
   const upcomingFixed = isCurrentMonth
     ? intel.commitments.subscriptions + intel.commitments.fixedCategories
     : 0;
+  const displayDaysRemaining = isCurrentMonth ? intel.safeToSpend.daysIncludingToday : daysRemaining;
 
   // ─────────────────────────────────────────────────────────
   // 2. CENTER CONTENT DISPLAY
@@ -338,30 +339,14 @@ export const BudgetCard: React.FC = () => {
   }, 0);
 
   const variableSpent = Math.max(0, totalSpent - fixedSpent);
-  const variableDailyBurn = currentDay > 0 ? Math.round(variableSpent / currentDay) : 0;
   const budgetRunway = Math.max(0, effectiveBudget - totalSpent);
   const safeDailyPace = effectiveBudget > 0 && daysRemaining > 0
     ? Math.max(0, Math.round(intel.safeToSpend.today))
     : 0;
 
-  // Over-pacing: at today's average variable burn, the rest of the month would use more than the budget that is left
-  // (15% tolerance). Needs at least 3 days elapsed to avoid Day 1 false alarms.
-  const daysAfterToday = Math.max(0, daysInMonth - currentDay);
-  const isOverPacing =
-    isCurrentMonth &&
-    currentDay >= 3 &&
-    effectiveBudget > 0 &&
-    variableSpent > 0 &&
-    budgetRunway > 0 &&
-    variableDailyBurn * daysAfterToday > budgetRunway * 1.15;
-
-  // Strictly over: spending exactly the budget leaves ₹0, the same state the donut centre shows
-  const isExceeded = effectiveBudget > 0 && totalSpent > effectiveBudget;
-
-  const projectedBurnoutDay =
-    variableDailyBurn > 0 && budgetRunway > 0
-      ? Math.min(daysInMonth, Math.round(currentDay + budgetRunway / variableDailyBurn))
-      : daysInMonth;
+  // Home and Outlook use the same day-by-day forecast from the intelligence model.
+  const isOverPacing = isCurrentMonth && intel.budgetHealth.status !== 'on_track';
+  const projectedBurnoutDay = intel.budgetHealth.projectedExhaustionDay;
 
   // Split active categories into left and right columns for the legend (highest to lowest spend)
   const half = Math.ceil(activeBreakdown.length / 2);
@@ -496,6 +481,14 @@ export const BudgetCard: React.FC = () => {
         </Animated.View>
       </View>
 
+      <View
+        style={styles.ringMeaningRow}
+        accessibilityLabel="Outer ring shows category spending. Inner ring shows overall monthly plan used."
+      >
+        <AppText style={styles.ringMeaningText}>Outer ring · categories</AppText>
+        <AppText style={styles.ringMeaningText}>Inner ring · overall plan</AppText>
+      </View>
+
       {/* 2-Column Legend for all active categories */}
       {sortedLeft.length === 0 && sortedRight.length === 0 ? (
         <View style={styles.emptyLegendNotice}>
@@ -628,6 +621,8 @@ export const BudgetCard: React.FC = () => {
                   color={
                     totalSpent >= effectiveBudget
                       ? '#8E919D'
+                      : intel.budgetHealth.status === 'over'
+                      ? '#FF6B6B'
                       : isOverPacing
                       ? '#FF9D66'
                       : expenseColors.accentGreen
@@ -638,17 +633,17 @@ export const BudgetCard: React.FC = () => {
                 </AppText>
                 <AppText style={styles.pacingLabelText}>
                   {totalSpent >= effectiveBudget
-                    ? 'limit reached'
+                    ? 'plan exceeded'
                     : safeDailyPace === 0 && budgetRunway > 0 && upcomingFixed > 0
                     ? 'bills reserved'
-                    : 'daily limit'}
+                    : 'safe today'}
                 </AppText>
               </View>
 
               <View
                 style={[
                   styles.pacingStatusPill,
-                  isOverPacing && totalSpent < effectiveBudget
+                  isOverPacing
                     ? styles.pacingPillWarning
                     : styles.pacingPillGood,
                 ]}
@@ -656,16 +651,20 @@ export const BudgetCard: React.FC = () => {
                 <AppText
                   style={[
                     styles.pacingStatusText,
-                    isOverPacing && totalSpent < effectiveBudget
+                    isOverPacing
                       ? styles.pacingTextWarning
                       : styles.pacingTextGood,
                   ]}
                 >
-                  {isOverPacing && totalSpent < effectiveBudget
-                    ? `Limit ~Day ${projectedBurnoutDay}`
+                  {intel.budgetHealth.status === 'over' && projectedBurnoutDay
+                    ? `Plan runs out ~Day ${projectedBurnoutDay}`
+                    : intel.budgetHealth.status === 'watch' && projectedBurnoutDay
+                    ? `Plan tight · ~Day ${projectedBurnoutDay}`
+                    : intel.budgetHealth.status === 'watch'
+                    ? 'Plan getting tight'
                     : fixedSpent > 0 && variableSpent === 0 && totalSpent < effectiveBudget
-                    ? `Bills Paid • ${daysRemaining}d left`
-                    : `${daysRemaining} days left`}
+                    ? `Bills paid · ${displayDaysRemaining}d incl today`
+                    : `${displayDaysRemaining} days incl today`}
                 </AppText>
               </View>
             </>
@@ -705,6 +704,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     position: 'relative',
     marginBottom: 8,
+  },
+  ringMeaningRow: {
+    width: '100%',
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 12,
+    marginBottom: 10,
+  },
+  ringMeaningText: {
+    color: '#8E919D',
+    fontSize: 10.5,
+    lineHeight: 14,
+    fontWeight: '600',
   },
   centerOverlay: {
     position: 'absolute',

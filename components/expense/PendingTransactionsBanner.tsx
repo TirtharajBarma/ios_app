@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { View, StyleSheet, TouchableOpacity } from 'react-native';
-import { ChevronRight, Smartphone } from 'lucide-react-native';
+import { ChevronRight, Mail } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 
 import { AppText } from '@/components/ui';
@@ -30,7 +30,7 @@ export const PendingTransactionsBanner: React.FC = () => {
         }}
       >
         <View style={styles.iconBox}>
-          <Smartphone size={16} color={expenseColors.accentPeach} />
+            <Mail size={16} color={expenseColors.accentPeach} />
         </View>
 
         <View style={styles.textContainer}>
@@ -45,7 +45,7 @@ export const PendingTransactionsBanner: React.FC = () => {
             </View>
           </View>
           <AppText variant="caption1" color={colors.textMuted} numberOfLines={1}>
-            Auto-detected from bank alerts · Review & add to ledger
+            Pending items are not in your totals · Review & add to ledger
           </AppText>
         </View>
 

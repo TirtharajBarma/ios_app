@@ -56,6 +56,7 @@ import {
   buildExpenseIntelligence,
   type ExpenseIntelligenceModel,
 } from '@/utils/expenseIntelligence';
+import { useInsightMemory } from '@/utils/insightMemory';
 import { handleTabFocus } from '@/services/navigation/tabTracker';
 import type { ExpenseCategory, ExpenseTransaction } from '@/types/expense';
 
@@ -97,6 +98,12 @@ const formatCompact = (amount: number, symbol: string = '₹', currencyCode: str
   }
   if (abs >= 1_000) return `${sign}${symbol}${strip((abs / 1_000).toFixed(1))}k`;
   return `${sign}${symbol}${Math.round(abs).toLocaleString(isINR ? 'en-IN' : 'en-US')}`;
+};
+
+const formatMultiple = (current: number, baseline: number): string => {
+  if (!(current > 0) || !(baseline > 0)) return '—';
+  const ratio = current / baseline;
+  return `${ratio >= 10 ? ratio.toFixed(0) : ratio.toFixed(1)}×`;
 };
 
 const timeGreeting = (hour: number, firstName: string): string => {
@@ -612,16 +619,24 @@ const TrajectoryCard: React.FC<{
 
   const learnedLine = useMemo(() => {
     const weekendPct = Math.round((model.patterns.weekendRatio - 1) * 100);
+    const longTerm = model.patterns.longTermDailyRate;
+    const recentVsLongTerm = longTerm > 0
+      ? Math.round(((patterns.recent7Daily - longTerm) / longTerm) * 100)
+      : 0;
+    if (model.weeklySummary && Math.abs(model.weeklySummary.deltaPercent) >= 20 && model.confidence !== 'starting') {
+      return `Flexible spend is ${formatMultiple(model.weeklySummary.currentWeekVariable, model.weeklySummary.previousWeekVariable)} last week.`;
+    }
+    if (Math.abs(recentVsLongTerm) >= 20 && model.confidence !== 'starting') {
+      return `Last 7 days: ${formatMultiple(patterns.recent7Daily, longTerm)} your usual pace.`;
+    }
     if (patterns.topFlexCat && patterns.topFlexCat.sharePct >= 35) {
-      return `${patterns.topFlexCat.name} makes up ${patterns.topFlexCat.sharePct}% of your everyday buys so far.`;
+      return `${patterns.topFlexCat.name} leads your everyday spending.`;
     }
     if (Math.abs(weekendPct) >= 25 && model.confidence !== 'starting') {
-      return weekendPct > 0
-        ? `Weekends run ${weekendPct}% higher than your weekday spend.`
-        : `Your weekends stay ${Math.abs(weekendPct)}% calmer than weekdays.`;
+      return `Weekends run ${formatMultiple(model.patterns.weekendRatio, 1)} your weekday pace.`;
     }
     if (model.currentMonth.daysElapsed >= 16 && patterns.firstHalfSharePct >= 65) {
-      return `${patterns.firstHalfSharePct}% of your everyday spend happened before the 15th.`;
+      return 'Most everyday spending happened before the 15th.';
     }
     return `Your everyday average is ${formatCompact(model.patterns.dailyRate, sym, currencyCode)} a day.`;
   }, [patterns, model, sym, currencyCode]);
@@ -736,7 +751,7 @@ const TrajectoryCard: React.FC<{
                 }
               >
                 <AppText style={[styles.inlineDelta, { color: deltaColor }]}>
-                  {`${paceDelta > 0 ? '+' : ''}${paceDelta}%`}
+                  {formatMultiple(activeValue, expectedAtActive)}
                 </AppText>
               </DashedExplainTrigger>
             ) : null}
@@ -948,6 +963,7 @@ export const ExpenseOutlook: React.FC = () => {
   const scrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
   const userName = useSettingsStore((state) => state.userName);
   const pendingTransactions = useSettingsStore((state) => state.pendingTransactions);
+  const insightMemory = useInsightMemory();
   const [deviceNow, setDeviceNow] = useState(() => new Date());
   const [heroMode, setHeroMode] = useState<'today' | 'month30'>('today');
   const [showAllBills, setShowAllBills] = useState(false);
@@ -1105,10 +1121,10 @@ export const ExpenseOutlook: React.FC = () => {
   };
 
   const openSimulator = useCallback(() => {
-    const seed = Math.max(50, Math.round(model.safeToSpend.today / 25) * 25 || 100);
+    const seed = Math.max(50, Math.round(model.safeToSpend.dailyPace / 25) * 25 || 100);
     setSimDailyCap(seed);
     setShowSimulator(true);
-  }, [model.safeToSpend.today]);
+  }, [model.safeToSpend.dailyPace]);
 
   const firstName = userName?.trim().split(/\s+/)[0] || '';
   const greetingTitle = timeGreeting(deviceNow.getHours(), firstName);
@@ -1139,7 +1155,9 @@ export const ExpenseOutlook: React.FC = () => {
     model.cash.bufferTarget > 0 ? model.cash.liquidBalance / model.cash.bufferTarget : 0;
 
   const planTotal = model.currentMonth.budget;
+  const planPercent = planTotal > 0 ? Math.round((model.currentMonth.spent / planTotal) * 100) : 0;
   const spentRatio = planTotal > 0 ? clamp(model.currentMonth.spent / planTotal, 0, 1) : 0;
+  const simulationDays = Math.max(0, model.safeToSpend.daysAfterToday);
 
   // This month's bills vs next salary's obligations (clearly separated!)
   const thisCycleBills = model.upcomingItems;
@@ -1150,6 +1168,63 @@ export const ExpenseOutlook: React.FC = () => {
   const signals = useMemo<SignalItem[]>(() => {
     if (!hasModelData) return [];
     const items: SignalItem[] = [];
+
+    const pendingExpenseTotal = pendingTransactions
+      .filter((transaction) => transaction.status === 'pending' && transaction.type === 'expense')
+      .reduce((total, transaction) => total + Math.max(0, transaction.amount || 0), 0);
+    if (pendingExpenseTotal > 0) {
+      const projectedWithPending = model.budgetHealth.projectedMonthEnd + pendingExpenseTotal;
+      const wouldCrossPlan = planTotal > 0 && projectedWithPending > planTotal;
+      items.push({
+        id: 'pending:impact',
+        tag: wouldCrossPlan ? 'Watch' : 'Tip',
+        tone: wouldCrossPlan ? TONE.watch : TONE.peach,
+        title: `${formatCompact(pendingExpenseTotal, sym, code)} waiting for review`,
+        meta: planTotal > 0
+          ? `If approved, your forecast becomes ${formatCompact(projectedWithPending, sym, code)}${wouldCrossPlan ? ' · above plan' : ' · still inside plan'}`
+          : 'Review it to keep your forecast current',
+        onPress: () => {
+          Haptics.selectionAsync().catch(() => {});
+          setShowPendingModal(true);
+        },
+      });
+    }
+
+    // Keep the model's ranked recommendations as the primary feed. The extra
+    // signals below are only useful actions that do not replace the forecast.
+    model.recommendations.forEach((recommendation) => {
+      const isWatch = recommendation.severity === 'danger' || recommendation.severity === 'watch';
+      const isWin = recommendation.kind === 'positive';
+      items.push({
+        id: recommendation.id,
+        tag: isWatch ? 'Watch' : isWin ? 'Win' : 'Tip',
+        tone: recommendation.severity === 'danger'
+          ? TONE.danger
+          : isWatch
+          ? TONE.watch
+          : isWin
+          ? TONE.clear
+          : TONE.peach,
+        title: recommendation.title,
+        meta: recommendation.body,
+        onPress: () => {
+          Haptics.selectionAsync().catch(() => {});
+          if (recommendation.categoryId) {
+            const categoryName = categories.find((category) => category.id === recommendation.categoryId)?.name;
+            setSmartSearchQuery(categoryName || recommendation.categoryId);
+            router.push('/(tabs)/ledger' as any);
+          } else if (recommendation.kind === 'income') {
+            setMathSheetKey('cash30');
+          } else if (recommendation.kind === 'goal') {
+            setShowGoalsSheet(true);
+          } else if (recommendation.kind === 'buffer') {
+            setMathSheetKey('buffer');
+          } else {
+            openSimulator();
+          }
+        },
+      });
+    });
 
     // 1. Receivables owed back to you
     if (model.receivables.owedToYou > 0) {
@@ -1170,7 +1245,13 @@ export const ExpenseOutlook: React.FC = () => {
     }
 
     // 2. Category spike alert
-    if (model.isCurrentMonth && model.patterns.topCategoryTrend) {
+    if (
+      model.isCurrentMonth &&
+      model.patterns.topCategoryTrend &&
+      !model.recommendations.some(
+        (recommendation) => recommendation.kind === 'habit' && recommendation.categoryId === model.patterns.topCategoryTrend?.categoryId
+      )
+    ) {
       const t = model.patterns.topCategoryTrend;
       const mult = (t.current / Math.max(1, t.previous)).toFixed(1);
       items.push({
@@ -1188,34 +1269,7 @@ export const ExpenseOutlook: React.FC = () => {
       });
     }
 
-    // 3. Plan runway forecast
-    if (
-      model.isCurrentMonth &&
-      planTotal > 0 &&
-      model.currentMonth.projectedSpend > planTotal * 1.05
-    ) {
-      const remainingPlan = Math.max(0, planTotal - model.currentMonth.spent - model.commitments.upcoming);
-      const daysUntilExhausted =
-        model.patterns.recentDailyRate > 0
-          ? Math.max(1, Math.round(remainingPlan / model.patterns.recentDailyRate))
-          : null;
-      items.push({
-        id: 'warn:over',
-        tag: 'Watch',
-        tone: TONE.danger,
-        title: `Budget pacing ${formatCompact(model.currentMonth.projectedSpend - planTotal, sym, code)} high`,
-        meta:
-          daysUntilExhausted !== null && daysUntilExhausted < model.currentMonth.daysRemaining
-            ? `Budget finishes in ~${daysUntilExhausted}d (cash stays safe) · Test a cap`
-            : 'Tap to test a gentler daily spending cap',
-        onPress: () => {
-          Haptics.selectionAsync().catch(() => {});
-          openSimulator();
-        },
-      });
-    }
-
-    // 4. Frequent small-spend habit pattern
+    // 3. Frequent small-spend habit pattern
     if (model.isCurrentMonth && model.microHabit) {
       const mh = model.microHabit;
       items.push({
@@ -1232,7 +1286,7 @@ export const ExpenseOutlook: React.FC = () => {
       });
     }
 
-    // 5. Smart goal sweep recommendation
+    // 4. Smart goal sweep recommendation
     if (model.safeSweep) {
       const sweep = model.safeSweep;
       items.push({
@@ -1248,13 +1302,17 @@ export const ExpenseOutlook: React.FC = () => {
       });
     }
 
-    // 6. Actionable daily cap recommendation
-    if (model.isCurrentMonth && model.safeToSpend.today < model.patterns.dailyRate * 0.85) {
+    // 5. Actionable daily cap recommendation
+    if (
+      model.isCurrentMonth &&
+      model.recommendations.length === 0 &&
+      model.safeToSpend.dailyPace < model.patterns.dailyRate * 0.85
+    ) {
       items.push({
         id: 'tip:daily',
         tag: 'Tip',
         tone: TONE.peach,
-        title: `Try ${formatCompact(model.safeToSpend.today, sym, code)}/day`,
+        title: `Try ${formatCompact(model.safeToSpend.dailyPace, sym, code)}/day from tomorrow`,
         meta: `Keeps your ${formatCompact(planTotal || model.cash.liquidBalance, sym, code)} plan safe`,
         onPress: () => {
           Haptics.selectionAsync().catch(() => {});
@@ -1263,7 +1321,7 @@ export const ExpenseOutlook: React.FC = () => {
       });
     }
 
-    // 7. Recent 7-day pace cooldown reward!
+    // 6. Recent 7-day pace cooldown reward!
     if (
       model.isCurrentMonth &&
       patterns.prior23Daily > 0 &&
@@ -1276,7 +1334,7 @@ export const ExpenseOutlook: React.FC = () => {
         id: 'win:cooldown',
         tag: 'Win',
         tone: TONE.clear,
-        title: `Pace cooled ${dropPct}% this week`,
+        title: `Pace cooled to ${formatMultiple(patterns.recent7Daily, patterns.prior23Daily)}`,
         meta: `${formatCompact(patterns.recent7Daily, sym, code)}/day lately vs ${formatCompact(patterns.prior23Daily, sym, code)}/day before`,
         onPress: () => {
           Haptics.selectionAsync().catch(() => {});
@@ -1291,7 +1349,7 @@ export const ExpenseOutlook: React.FC = () => {
       });
     }
 
-    // 8. Buffer reward
+    // 7. Buffer reward
     if (model.cash.bufferTarget > 0 && bufferMultiple >= 1) {
       items.push({
         id: 'win:buffer',
@@ -1307,7 +1365,7 @@ export const ExpenseOutlook: React.FC = () => {
       });
     }
 
-    // 9. Goal reward
+    // 8. Goal reward
     if (model.goals.totalTarget > 0 && model.goals.totalSaved > 0) {
       items.push({
         id: 'win:goal',
@@ -1323,10 +1381,32 @@ export const ExpenseOutlook: React.FC = () => {
       });
     }
 
-    return items.slice(0, 4);
+    return items
+      .filter((item) => !insightMemory.isSuppressed(item.id))
+      .slice(0, 4)
+      .map((item) => ({
+        ...item,
+        onPress: () => {
+          insightMemory.record({
+            id: item.id,
+            action: 'opened',
+            kind: item.tag,
+            monthKey: model.monthKey,
+          });
+          insightMemory.record({
+            id: item.id,
+            action: 'accepted',
+            kind: item.tag,
+            monthKey: model.monthKey,
+          });
+          item.onPress();
+        },
+      }));
   }, [
     hasModelData,
     model,
+    pendingTransactions,
+    categories,
     planTotal,
     bufferMultiple,
     patterns.recent7Daily,
@@ -1336,6 +1416,7 @@ export const ExpenseOutlook: React.FC = () => {
     router,
     setSmartSearchQuery,
     openSimulator,
+    insightMemory,
   ]);
 
   const isTrueSubscription = useCallback(
@@ -1412,7 +1493,7 @@ export const ExpenseOutlook: React.FC = () => {
           },
           {
             label: 'Difference',
-            value: `${paceExplainInfo.deltaPct > 0 ? '+' : ''}${paceExplainInfo.deltaPct}%`,
+            value: formatMultiple(paceExplainInfo.actual, paceExplainInfo.usual),
             highlight: true,
           },
         ],
@@ -1429,11 +1510,12 @@ export const ExpenseOutlook: React.FC = () => {
 
     if (mathSheetKey === 'safeToday') {
       const leftInPlan = model.safeToSpend.remainingThisMonth;
-      const days = Math.max(1, model.isCurrentMonth ? model.currentMonth.daysRemaining + 1 : 1);
+      const daysIncludingToday = model.safeToSpend.daysIncludingToday;
+      const daysAfterToday = model.safeToSpend.daysAfterToday;
       if (planTotal > 0) {
         return {
-          title: 'How I got your daily limit',
-          summary: `Based on your ${formatCompact(planTotal, sym, code)} monthly plan. Your bank cash is separate.`,
+          title: 'How I got your daily allowance',
+          summary: 'Today is separated from the pace you can use from tomorrow, so one purchase does not distort both numbers.',
           rows: [
             { label: 'Monthly plan', value: formatCompact(planTotal, sym, code) },
             { label: '− Spent so far', value: `−${formatCompact(model.currentMonth.spent, sym, code)}` },
@@ -1443,9 +1525,21 @@ export const ExpenseOutlook: React.FC = () => {
             },
             { label: '= Plan room left', value: formatCompact(leftInPlan, sym, code) },
             {
-              label: `÷ ${days} days left`,
-              value: `${formatCompact(model.safeToSpend.today, sym, code)} / day`,
+              label: `Start-of-day allowance ÷ ${daysIncludingToday} days incl today`,
+              value: formatCompact(model.safeToSpend.dayStartAllowance, sym, code),
+            },
+            {
+              label: '− Spent today',
+              value: `−${formatCompact(model.safeToSpend.spentToday, sym, code)}`,
+            },
+            {
+              label: '= Remaining for today',
+              value: `${formatCompact(model.safeToSpend.today, sym, code)} today`,
               highlight: true,
+            },
+            {
+              label: daysAfterToday > 0 ? `Tomorrow onward ÷ ${daysAfterToday} days` : 'Tomorrow onward',
+              value: daysAfterToday > 0 ? `${formatCompact(model.safeToSpend.dailyPace, sym, code)} / day` : '—',
             },
           ],
           ctaLabel: 'Test a different limit',
@@ -1456,17 +1550,16 @@ export const ExpenseOutlook: React.FC = () => {
         };
       }
       return {
-        title: 'How I got your daily limit',
-        summary: 'With no budget set, I divide your cash above your buffer across the rest of the month.',
+        title: 'How I got your daily allowance',
+        summary: 'With no budget set, I divide cash above your buffer across the month, then separate today from tomorrow’s pace.',
         rows: [
           { label: 'Cash in bank', value: formatCompact(model.cash.liquidBalance, sym, code) },
           { label: '− Safety buffer', value: `−${formatCompact(model.cash.bufferTarget, sym, code)}` },
           { label: '= Safe room', value: formatCompact(leftInPlan, sym, code) },
-          {
-            label: `÷ ${days} days left`,
-            value: `${formatCompact(model.safeToSpend.today, sym, code)} / day`,
-            highlight: true,
-          },
+          { label: `Start-of-day allowance ÷ ${daysIncludingToday} days incl today`, value: formatCompact(model.safeToSpend.dayStartAllowance, sym, code) },
+          { label: '− Spent today', value: `−${formatCompact(model.safeToSpend.spentToday, sym, code)}` },
+          { label: '= Remaining for today', value: `${formatCompact(model.safeToSpend.today, sym, code)} today`, highlight: true },
+          { label: daysAfterToday > 0 ? `Tomorrow onward ÷ ${daysAfterToday} days` : 'Tomorrow onward', value: daysAfterToday > 0 ? `${formatCompact(model.safeToSpend.dailyPace, sym, code)} / day` : '—' },
         ],
         ctaLabel: 'Set a monthly plan',
         onCta: () => {
@@ -1477,19 +1570,8 @@ export const ExpenseOutlook: React.FC = () => {
     }
 
     if (mathSheetKey === 'cash30') {
-      const next30Outflows =
-        model.commitments.subscriptions +
-        model.commitments.fixedCategories +
-        Math.max(0, model.commitments.afterPayday - model.commitments.cardDues);
-      const approxVar30 = Math.max(
-        0,
-        Math.round(
-          model.cash.liquidBalance +
-            model.income.nextExpected -
-            next30Outflows -
-            model.cash.projected30DayBalance
-        )
-      );
+      const next30Outflows = model.cash.projected30DayCommitments;
+      const approxVar30 = model.cash.projected30DayVariableSpend;
       return {
         title: 'Your 30-day cash outlook',
         summary: 'Your projected balance after next payday arrives and covers next month’s rent & bills.',
@@ -1578,11 +1660,11 @@ export const ExpenseOutlook: React.FC = () => {
 
   const simEndOfMonth =
     model.currentMonth.spent +
-    simDailyCap * Math.max(1, model.isCurrentMonth ? model.currentMonth.daysRemaining + 1 : 1) +
+    simDailyCap * simulationDays +
     model.commitments.subscriptions +
     model.commitments.fixedCategories;
   const simDelta = planTotal > 0 ? planTotal - simEndOfMonth : 0;
-  const safePreset = Math.max(0, Math.round(model.safeToSpend.today));
+  const safePreset = Math.max(0, Math.round(model.safeToSpend.dailyPace));
 
   return (
     <View style={[styles.screen, { paddingTop: Math.max(insets.top, 8) }]}>
@@ -1705,7 +1787,7 @@ export const ExpenseOutlook: React.FC = () => {
 
                       <AppText style={styles.heroHint}>
                         {heroMode === 'today' && model.isCurrentMonth
-                          ? `${formatCompact(model.safeToSpend.remainingThisMonth, sym, code)} left · ${model.currentMonth.daysRemaining + 1}d`
+                          ? `${formatCompact(model.safeToSpend.remainingThisMonth, sym, code)} left · ${model.safeToSpend.daysIncludingToday} days incl today`
                           : `With ${formatShortDate(model.income.nextExpectedDate)} payday`}
                       </AppText>
                     </Animated.View>
@@ -1721,7 +1803,7 @@ export const ExpenseOutlook: React.FC = () => {
                           ? TONE.watch
                           : TONE.peach
                       }
-                      centerTop={`${Math.round(spentRatio * 100)}%`}
+                      centerTop={`${planPercent}%`}
                       centerSub="of plan"
                     />
                   ) : null}
@@ -1902,10 +1984,10 @@ export const ExpenseOutlook: React.FC = () => {
                           </View>
 
                           <View style={styles.signalCopy}>
-                            <AppText style={styles.signalTitle} numberOfLines={1}>
+                            <AppText style={styles.signalTitle} numberOfLines={2}>
                               {item.title}
                             </AppText>
-                            <AppText style={styles.signalMeta} numberOfLines={2}>
+                            <AppText style={styles.signalMeta} numberOfLines={3}>
                               {item.meta}
                             </AppText>
                             {item.ratio !== undefined ? (
@@ -2275,7 +2357,7 @@ export const ExpenseOutlook: React.FC = () => {
           </View>
           <AppText style={styles.sheetTitle}>What if you spend less each day?</AppText>
           <AppText style={styles.sheetSummary}>
-            Pick a daily budget for everyday buys over the next {model.currentMonth.daysRemaining} days to see how your month finishes.
+            Pick a daily budget for everyday buys from tomorrow for {simulationDays} days to see how your month finishes.
           </AppText>
 
           <View style={styles.simControlBox}>
@@ -2293,7 +2375,7 @@ export const ExpenseOutlook: React.FC = () => {
                 {`${formatCompact(simDailyCap, sym, code)}/day`}
               </AppText>
               <AppText style={styles.simCapSub} numberOfLines={1}>
-                {`+${formatCompact(simDailyCap * Math.max(1, model.currentMonth.daysRemaining), sym, code)} over ${model.currentMonth.daysRemaining} days`}
+                {`+${formatCompact(simDailyCap * simulationDays, sym, code)} over ${simulationDays} days`}
               </AppText>
             </View>
             <TouchableOpacity
@@ -2979,7 +3061,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingVertical: 15,
+    paddingVertical: 16,
   },
   rowHairline: {
     borderTopWidth: 1,
@@ -2997,14 +3079,14 @@ const styles = StyleSheet.create({
   signalTitle: {
     color: expenseColors.textPrimary,
     fontSize: 15,
-    lineHeight: 20,
+    lineHeight: 22,
     fontWeight: '600',
   },
   signalMeta: {
     color: expenseColors.textSubtle,
     fontSize: 13,
-    lineHeight: 18,
-    marginTop: 2,
+    lineHeight: 22,
+    marginTop: 9,
     fontVariant: ['tabular-nums'],
   },
   signalRightCol: {

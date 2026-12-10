@@ -1,8 +1,8 @@
 import { forecastMonthEnd, safeToSpendToday } from './coach';
 import { getSubscriptionActivePrice, toLocalDateString } from './date';
 import { convertCurrency } from './currency';
-import type { PersonalInsight } from './personalization';
 import type { ExpenseIntelligenceModel } from './expenseIntelligence';
+import { INSIGHT_MEMORY_STORAGE_KEY } from './insightMemory';
 
 export type CoachInsightType =
   | 'bill'
@@ -75,7 +75,6 @@ export interface CoachInput {
     noSpendStreak: number;
     underBudgetStreak: number;
   };
-  personalized?: PersonalInsight[];
   intelligence?: ExpenseIntelligenceModel;
   selectedCategoryId?: string | null;
   format: (n: number) => string;
@@ -326,23 +325,6 @@ export function getAllCoachInsights(i: CoachInput): CoachInsight[] {
     });
   }
 
-  // Personal signals are calculated from the user's own history, not fixed rupee thresholds.
-  // The card supplies the older personal analyzer only when the richer model
-  // has no recommendation, so new users still get a useful local signal while
-  // the model is learning.
-  for (const personal of i.personalized || []) {
-    candidates.push({
-      p: personal.priority,
-      insight: {
-        id: personal.id,
-        type: 'habit',
-        title: personal.title,
-        sub: personal.sub,
-        action: personal.categoryId ? { type: 'filter_category', categoryId: personal.categoryId } : undefined,
-      },
-    });
-  }
-
   // 0. Selected Arc Category (highest priority when user taps a category circle in the Arc)
   if (i.selectedCategoryId && i.categoryPacing) {
     const selected = i.categoryPacing.find((c) => c.id === i.selectedCategoryId);
@@ -589,7 +571,7 @@ export function getAllCoachInsights(i: CoachInput): CoachInsight[] {
   }
 
   // Streaks & Discipline Momentum
-  if (i.streaks) {
+  if (i.streaks && !hasIntelligence) {
     if (i.streaks.noSpendStreak >= 2) {
       candidates.push({
         p: 5,
@@ -606,8 +588,8 @@ export function getAllCoachInsights(i: CoachInput): CoachInsight[] {
         insight: {
           id: `streak:underbudget:${today}`,
           type: 'streak',
-          title: `${i.streaks.underBudgetStreak}-day streak inside daily budget 🔥`,
-          sub: `Your daily spending rhythm is consistent and disciplined.`,
+          title: `${i.streaks.underBudgetStreak}-day calm everyday-spend rhythm`,
+          sub: `Your everyday spending stayed under the starting daily target on completed days. Fixed bills are tracked separately.`,
         },
       });
     }
@@ -714,4 +696,5 @@ export const COACH_DISMISSED_STORAGE_KEY = '@coach_dismissed_v1';
 export async function resetDismissedCoachInsights(): Promise<void> {
   const AsyncStorage = (await import('@/utils/storage')).default;
   await AsyncStorage.removeItem(COACH_DISMISSED_STORAGE_KEY);
+  await AsyncStorage.removeItem(INSIGHT_MEMORY_STORAGE_KEY);
 }

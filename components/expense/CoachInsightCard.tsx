@@ -10,8 +10,8 @@ import { useExpenseStore, monthKeyOf } from '@/store/useExpenseStore';
 import { useSubscriptionStore } from '@/store/useSubscriptionStore';
 import { getAllCoachInsights, getUpcomingFixedCommitments, isFixedCommitmentCategory, COACH_DISMISSED_STORAGE_KEY, type CoachInsight, type CoachInsightType } from '@/utils/coachInsight';
 import { getBilledDueDate } from '@/utils/creditCard';
-import { analyzePersonalSpending } from '@/utils/personalization';
 import { buildExpenseIntelligence } from '@/utils/expenseIntelligence';
+import { useInsightMemory } from '@/utils/insightMemory';
 import { expenseColors } from '@/constants/expenseColors';
 import { ExpenseAccount } from '@/types/expense';
 
@@ -66,6 +66,7 @@ export const CoachInsightCard: React.FC<CoachInsightCardProps> = ({
       }))
     );
   const subscriptions = useSubscriptionStore((s) => s.subscriptions);
+  const { record: recordInsight, isSuppressed } = useInsightMemory();
   const [coachDayKey, setCoachDayKey] = useState(() => dayKey(new Date()));
   const intelligenceNow = useMemo(() => new Date(`${coachDayKey}T12:00:00`), [coachDayKey]);
 
@@ -90,6 +91,7 @@ export const CoachInsightCard: React.FC<CoachInsightCardProps> = ({
   const [activeIdx, setActiveIdx] = useState<number>(0);
   const [justDismissed, setJustDismissed] = useState<CoachInsight | null>(null);
   const undoTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const shownInsightRef = useRef<string | null>(null);
   const fade = useRef(new Animated.Value(0)).current;
 
   // Sync dismissal state on mount and whenever returning to Home tab
@@ -239,10 +241,7 @@ export const CoachInsightCard: React.FC<CoachInsightCardProps> = ({
     });
     const upcomingFixed = fixedCommitments.total;
 
-    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-    const dailyLimit = budget > 0 && daysInMonth > 0 ? Math.round(budget / daysInMonth) : 0;
     let noSpendStreak = 0;
-    let underBudgetStreak = 0;
 
     for (let back = 1; back <= 14; back++) {
       const d = new Date(todayMidnight);
@@ -255,18 +254,12 @@ export const CoachInsightCard: React.FC<CoachInsightCardProps> = ({
       }
     }
 
-    if (dailyLimit > 0) {
-      for (let back = 1; back <= 14; back++) {
-        const d = new Date(todayMidnight);
-        d.setDate(d.getDate() - back);
-        const spend = perDay[dayKey(d)] || 0;
-        if (spend <= dailyLimit) {
-          underBudgetStreak++;
-        } else {
-          break;
-        }
-      }
-    }
+    // When the intelligence model is available, it owns this metric. That
+    // keeps Home from reviving the older rule that treated fixed bills as
+    // zero and celebrated a streak while the monthly plan was already over.
+    const underBudgetStreak = intelligence?.budgetHealth.status === 'on_track'
+      ? intelligence.habit.everydayStreak
+      : 0;
 
     const bills = accounts
       .filter((a) => a.type === 'credit' && !a.isArchived && a.dueDay)
@@ -289,16 +282,6 @@ export const CoachInsightCard: React.FC<CoachInsightCardProps> = ({
       return raw;
     };
 
-    const personalized = intelligence.recommendations.length > 0 ? [] : analyzePersonalSpending({
-      transactions,
-      categories,
-      now,
-      format: coachFormat,
-      fixedCategoryIds: new Set(
-        categories.filter((category) => isFixedCommitmentCategory(category)).map((category) => category.id)
-      ),
-    });
-
     return getAllCoachInsights({
       now,
       budget,
@@ -317,7 +300,6 @@ export const CoachInsightCard: React.FC<CoachInsightCardProps> = ({
         noSpendStreak,
         underBudgetStreak,
       },
-      personalized,
       intelligence,
       selectedCategoryId,
       format: coachFormat,
@@ -327,8 +309,10 @@ export const CoachInsightCard: React.FC<CoachInsightCardProps> = ({
   // Filter out any dismissed insights (Waterfall: next insight surfaces automatically)
   const activeInsights = useMemo(() => {
     if (dismissed === null) return [];
-    return allInsights.filter((ins) => !dismissed.includes(ins.id));
-  }, [allInsights, dismissed]);
+    return allInsights.filter(
+      (ins) => !dismissed.includes(ins.id) && !isSuppressed(ins.id)
+    );
+  }, [allInsights, dismissed, isSuppressed]);
 
   // Jump to selected category insight immediately when tapped in the Arc
   useEffect(() => {
@@ -340,7 +324,22 @@ export const CoachInsightCard: React.FC<CoachInsightCardProps> = ({
   // Keep active index in bounds
   const safeIdx = Math.min(activeIdx, Math.max(0, activeInsights.length - 1));
   const currentInsight = activeInsights[safeIdx] || null;
+  const currentInsightId = currentInsight?.id;
+  const currentInsightType = currentInsight?.type;
   const shownId = currentInsight ? `${currentInsight.id}:${selectedCategoryId || ''}` : justDismissed ? 'undo-state' : null;
+
+  useEffect(() => {
+    if (!currentInsightId || !currentInsightType || dismissed === null) return;
+    const key = `${currentInsightId}:${dayKey(new Date())}`;
+    if (shownInsightRef.current === key) return;
+    shownInsightRef.current = key;
+    recordInsight({
+      id: currentInsightId,
+      action: 'shown',
+      kind: currentInsightType,
+      monthKey: selectedMonth,
+    });
+  }, [currentInsightId, currentInsightType, dismissed, recordInsight, selectedMonth]);
 
   // Gentle fade when insight changes
   useEffect(() => {
@@ -368,6 +367,18 @@ export const CoachInsightCard: React.FC<CoachInsightCardProps> = ({
     setDismissed(next);
     setJustDismissed(dismissing);
     AsyncStorage.setItem(COACH_DISMISSED_STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+    recordInsight({
+      id: dismissing.id,
+      action: 'dismissed',
+      kind: dismissing.type,
+      monthKey: selectedMonth,
+    });
+    recordInsight({
+      id: dismissing.id,
+      action: 'not_useful',
+      kind: dismissing.type,
+      monthKey: selectedMonth,
+    });
 
     // Offer instant Undo for 4 seconds
     undoTimeoutRef.current = setTimeout(() => {
@@ -391,13 +402,43 @@ export const CoachInsightCard: React.FC<CoachInsightCardProps> = ({
   const handleNextTip = () => {
     if (activeInsights.length <= 1) return;
     Haptics.selectionAsync().catch(() => {});
+    if (currentInsight) {
+      recordInsight({
+        id: currentInsight.id,
+        action: 'ignored',
+        kind: currentInsight.type,
+        monthKey: selectedMonth,
+      });
+    }
     setActiveIdx((prev) => (prev + 1) % activeInsights.length);
   };
 
   const handleCardPress = () => {
     if (!currentInsight || !currentInsight.action) {
+      if (currentInsight) {
+        recordInsight({
+          id: currentInsight.id,
+          action: 'opened',
+          kind: currentInsight.type,
+          monthKey: selectedMonth,
+        });
+      }
       if (activeInsights.length > 1) handleNextTip();
       return;
+    }
+    recordInsight({
+      id: currentInsight.id,
+      action: 'opened',
+      kind: currentInsight.type,
+      monthKey: selectedMonth,
+    });
+    if (currentInsight.action) {
+      recordInsight({
+        id: currentInsight.id,
+        action: 'accepted',
+        kind: currentInsight.type,
+        monthKey: selectedMonth,
+      });
     }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     if (currentInsight.action.type === 'pay_bill' && currentInsight.action.accountId) {
@@ -484,7 +525,8 @@ export const CoachInsightCard: React.FC<CoachInsightCardProps> = ({
           onPress={dismiss}
           hitSlop={{ top: 10, bottom: 10, left: 8, right: 10 }}
           style={styles.dismissBtn}
-          accessibilityLabel="Dismiss for today"
+          accessibilityLabel="Not useful"
+          accessibilityHint="Hide this recommendation and tune future advice"
         >
           <X size={13} color={expenseColors.textMuted} />
         </TouchableOpacity>

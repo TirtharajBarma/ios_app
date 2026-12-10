@@ -40,6 +40,7 @@ import {
   resolvePendingCategory,
   findMatchingExistingTransaction,
 } from '@/services/expense/autoTrackService';
+import { useInsightMemory } from '@/utils/insightMemory';
 
 interface ReviewPendingModalProps {
   visible: boolean;
@@ -63,6 +64,7 @@ export const ReviewPendingModal: React.FC<ReviewPendingModalProps> = ({
   const insets = useSafeAreaInsets();
   const { pendingTransactions, dismissPendingTransaction, updatePendingTransaction } = useSettingsStore();
   const { accounts, categories, transactions, currencySymbol } = useExpenseStore();
+  const insightMemory = useInsightMemory();
 
   const [activeTab, setActiveTab] = useState<'new' | 'matched'>('new');
   const [selectedAccounts, setSelectedAccounts] = useState<Record<string, string>>({});
@@ -152,6 +154,7 @@ export const ReviewPendingModal: React.FC<ReviewPendingModalProps> = ({
       });
       // Only remove it from the review list once it is safely in the ledger.
       await dismissPendingTransaction(tx.id);
+      insightMemory.record({ id: 'pending:impact', action: 'completed', kind: 'pending' });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch {
       Alert.alert('Could not add transaction', 'It is still in your review list. Please try again.');
@@ -189,6 +192,7 @@ export const ReviewPendingModal: React.FC<ReviewPendingModalProps> = ({
         inFlight.current.delete(tx.id);
       }
     }
+    insightMemory.record({ id: 'pending:impact', action: 'completed', kind: 'pending' });
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     if (pendingTransactions.length <= items.length) {
       onClose();

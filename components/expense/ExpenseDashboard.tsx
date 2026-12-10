@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { View, StyleSheet, ScrollView, StatusBar, TouchableOpacity, Animated } from 'react-native';
+import React, { useState, useRef, useCallback } from 'react';
+import { View, StyleSheet, ScrollView, StatusBar, TouchableOpacity } from 'react-native';
 import { useRouter, useFocusEffect, useScrollToTop } from 'expo-router';
 import { handleTabFocus } from '@/services/navigation/tabTracker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -22,10 +22,10 @@ import { expenseColors } from '@/constants/expenseColors';
 import { ExpenseHeader } from './ExpenseHeader';
 import { MonthSummary } from './MonthSummary';
 import { CoachInsightCard } from './CoachInsightCard';
+import { PendingTransactionsBanner } from './PendingTransactionsBanner';
 import { MoneyFlowCard } from './MoneyFlowCard';
 import { BudgetCard } from './BudgetCard';
 import { AccountsSection } from './AccountsSection';
-import { FixedBottomNav, ExpenseTabType } from './FixedBottomNav';
 import { AddTransactionModal } from './AddTransactionModal';
 import { AccountsListModal } from './AccountsListModal';
 import { EditAccountModal } from './EditAccountModal';
@@ -176,6 +176,8 @@ export const ExpenseDashboard: React.FC = () => {
           />
         )}
 
+        <PendingTransactionsBanner />
+
         {/* First-Time User Onboarding Guide Checklist */}
         {transactions.length === 0 && !dismissOnboarding && (
           <View style={styles.onboardingCard}>
@@ -196,7 +198,7 @@ export const ExpenseDashboard: React.FC = () => {
             </View>
 
             <AppText style={styles.onboardingTitle}>
-              Welcome! Let's set up your ledger
+              Welcome! Let&apos;s set up your ledger
             </AppText>
             <AppText style={styles.onboardingSub}>
               Follow these simple steps to start tracking your wealth local-first:
