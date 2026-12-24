@@ -2,8 +2,8 @@
  * Application Version and Release Configuration
  * Auto-synced with EAS Updates & Local Builds
  */
-export const CURRENT_RELEASE_VERSION = "v1.3.29";
-export const RELEASE_DESCRIPTION = "Unified on-device daily limit, top-right fixed segmented pills, and Month Trajectory chart with Budget, Salary & Total money lines";
+export const CURRENT_RELEASE_VERSION = "v1.4.0";
+export const RELEASE_DESCRIPTION = "Premium keyboard-safe forms, truthful update diagnostics, and native update runtime boundary";
 export const APP_BINARY_VERSION = "v1.0.0 (Build 1)";
 export const ADMIN_NAME = "Tirtharaj";
 export const AUTHOR_CREDIT = "Built with ❤️ by Tirtharaj";
@@ -18,6 +18,16 @@ export interface ReleaseHistoryItem {
 }
 
 export const INITIAL_RELEASE_HISTORY: ReleaseHistoryItem[] = [
+  {
+    version: "v1.4.0",
+    date: "Dec 21, 2026",
+    title: "Premium keyboard-safe forms, truthful update diagnostics, and native update runtime boundary",
+    notes: [
+          "Premium keyboard-safe forms, truthful update diagnostics, and native update runtime boundary"
+    ],
+    type: "ota",
+    isNativeBuild: false,
+  },
   {
     version: "v1.3.29",
     date: "Dec 10, 2026",

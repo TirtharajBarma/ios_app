@@ -57,6 +57,12 @@ import {
   type ExpenseIntelligenceModel,
 } from '@/utils/expenseIntelligence';
 import { useInsightMemory } from '@/utils/insightMemory';
+import {
+  selectOutlookCandidates,
+  type OutlookPriorityCandidate,
+  type OutlookSignalGroup,
+  type OutlookState,
+} from '@/utils/outlookPriority';
 import { handleTabFocus } from '@/services/navigation/tabTracker';
 import type { ExpenseCategory, ExpenseTransaction } from '@/types/expense';
 
@@ -432,8 +438,116 @@ interface SignalItem {
   title: string;
   meta: string;
   ratio?: number;
+  categoryId?: string;
   onPress: () => void;
 }
+
+const priorityForSignal = (item: SignalItem): OutlookPriorityCandidate => {
+  const id = item.id;
+  let group: OutlookSignalGroup = 'action';
+  let base = 45;
+  let impact = 45;
+  let confidence = 70;
+  let actionability = 65;
+  let freshness = 60;
+
+  if (id === 'pending:impact') {
+    group = 'commitment';
+    base = 88;
+    impact = 85;
+    confidence = 100;
+    actionability = 95;
+    freshness = 95;
+  } else if (id.startsWith('outlook:danger')) {
+    group = 'risk';
+    base = 100;
+    impact = 100;
+    confidence = 92;
+    actionability = 88;
+    freshness = 90;
+  } else if (id.startsWith('outlook:watch') || id.startsWith('outlook:budget-over')) {
+    group = 'risk';
+    base = 92;
+    impact = 92;
+    confidence = 90;
+    actionability = 86;
+    freshness = 88;
+  } else if (id.startsWith('outlook:personal-spike') || id.startsWith('outlook:habit') || id.startsWith('warn:cat')) {
+    group = 'change';
+    base = 78;
+    impact = 78;
+    confidence = 82;
+    actionability = 72;
+    freshness = 84;
+  } else if (id.startsWith('outlook:income')) {
+    group = 'forecast';
+    base = 78;
+    impact = 82;
+    confidence = 86;
+    actionability = 72;
+    freshness = 86;
+  } else if (id.startsWith('outlook:goal') || id === 'win:goal') {
+    group = 'goal';
+    base = 68;
+    impact = 68;
+    confidence = 88;
+    actionability = 82;
+    freshness = 62;
+  } else if (id.startsWith('outlook:positive')) {
+    group = 'positive';
+    base = 62;
+    impact = 54;
+    confidence = 82;
+    actionability = 58;
+    freshness = 62;
+  } else if (id.startsWith('learning:weekly')) {
+    group = 'learning';
+    base = 62;
+    impact = 60;
+    confidence = 80;
+    actionability = 55;
+    freshness = 78;
+  } else if (id.startsWith('habit:micro')) {
+    group = 'habit';
+    base = 66;
+    impact = 62;
+    confidence = 78;
+    actionability = 74;
+    freshness = 82;
+  } else if (id === 'tip:receivables') {
+    group = 'money';
+    base = 64;
+    impact = 74;
+    confidence = 100;
+    actionability = 80;
+    freshness = 74;
+  } else if (id.startsWith('tip:sweep') || id === 'tip:daily' || id.startsWith('action:recovery')) {
+    group = id.startsWith('action:recovery') ? 'recovery' : 'action';
+    base = 74;
+    impact = 76;
+    confidence = 86;
+    actionability = 92;
+    freshness = 76;
+  } else if (id === 'win:cooldown' || id === 'win:buffer') {
+    group = 'positive';
+    base = 58;
+    impact = 54;
+    confidence = 94;
+    actionability = 62;
+    freshness = 66;
+  }
+
+  return {
+    id,
+    group,
+    categoryId: item.categoryId,
+    base,
+    impact,
+    confidence,
+    actionability,
+    freshness,
+  };
+};
 
 const TrajectoryCard: React.FC<{
   model: ExpenseIntelligenceModel;
@@ -1155,6 +1269,11 @@ export const ExpenseOutlook: React.FC = () => {
     model.cash.bufferTarget > 0 ? model.cash.liquidBalance / model.cash.bufferTarget : 0;
 
   const planTotal = model.currentMonth.budget;
+  const outlookState: OutlookState = model.cash.risk === 'danger'
+    ? 'danger'
+    : model.cash.risk === 'watch' || model.budgetHealth.status === 'over'
+    ? 'watch'
+    : 'calm';
   const planPercent = planTotal > 0 ? Math.round((model.currentMonth.spent / planTotal) * 100) : 0;
   const spentRatio = planTotal > 0 ? clamp(model.currentMonth.spent / planTotal, 0, 1) : 0;
   const simulationDays = Math.max(0, model.safeToSpend.daysAfterToday);
@@ -1207,6 +1326,7 @@ export const ExpenseOutlook: React.FC = () => {
           : TONE.peach,
         title: recommendation.title,
         meta: recommendation.body,
+        categoryId: recommendation.categoryId,
         onPress: () => {
           Haptics.selectionAsync().catch(() => {});
           if (recommendation.categoryId) {
@@ -1225,6 +1345,43 @@ export const ExpenseOutlook: React.FC = () => {
         },
       });
     });
+
+    if (outlookState === 'calm' && model.weeklySummary && Math.abs(model.weeklySummary.deltaPercent) >= 12) {
+      const weekly = model.weeklySummary;
+      items.push({
+        id: `learning:weekly:${model.monthKey}`,
+        tag: weekly.tone === 'watch' ? 'Watch' : 'Win',
+        tone: weekly.tone === 'watch' ? TONE.watch : TONE.clear,
+        title: `Flexible spend ${formatMultiple(weekly.currentWeekVariable, weekly.previousWeekVariable)} last week`,
+        meta: weekly.topCategory
+          ? `${weekly.topCategory.name}: ${formatCompact(weekly.topCategory.current, sym, code)} vs ${formatCompact(weekly.topCategory.previous, sym, code)}.`
+          : `${formatCompact(weekly.currentWeekVariable, sym, code)} this week vs ${formatCompact(weekly.previousWeekVariable, sym, code)}.`,
+        onPress: () => {
+          Haptics.selectionAsync().catch(() => {});
+          setMathSheetKey('paceDelta');
+          setPaceExplainInfo({
+            actual: weekly.currentWeekVariable,
+            usual: weekly.previousWeekVariable,
+            deltaPct: weekly.deltaPercent,
+            mode: 'month',
+          });
+        },
+      });
+    }
+
+    if (outlookState !== 'calm' && model.safeToSpend.dailyPace > 0) {
+      items.push({
+        id: `action:recovery:${model.monthKey}`,
+        tag: 'Watch',
+        tone: outlookState === 'danger' ? TONE.danger : TONE.watch,
+        title: `Keep to ${formatCompact(model.safeToSpend.dailyPace, sym, code)}/day`,
+        meta: 'From tomorrow · Test a limit',
+        onPress: () => {
+          Haptics.selectionAsync().catch(() => {});
+          openSimulator();
+        },
+      });
+    }
 
     // 1. Receivables owed back to you
     if (model.receivables.owedToYou > 0) {
@@ -1261,6 +1418,7 @@ export const ExpenseOutlook: React.FC = () => {
         title: `${t.name} jumped ${mult}×`,
         meta: `${formatCompact(t.current, sym, code)} vs ${formatCompact(t.previous, sym, code)} last month · Tap to inspect`,
         ratio: clamp(t.previous / Math.max(1, t.current), 0.1, 0.9),
+        categoryId: t.categoryId,
         onPress: () => {
           Haptics.selectionAsync().catch(() => {});
           setSmartSearchQuery(t.name);
@@ -1278,6 +1436,7 @@ export const ExpenseOutlook: React.FC = () => {
         tone: TONE.watch,
         title: `${mh.label} · ${mh.count}× in 14d`,
         meta: `${formatCompact(mh.total14d, sym, code)} lately (~${formatCompact(mh.monthlyPace, sym, code)}/mo) · Tap to view`,
+        categoryId: undefined,
         onPress: () => {
           Haptics.selectionAsync().catch(() => {});
           setSmartSearchQuery(mh.label);
@@ -1381,9 +1540,33 @@ export const ExpenseOutlook: React.FC = () => {
       });
     }
 
-    return items
-      .filter((item) => !insightMemory.isSuppressed(item.id))
-      .slice(0, 4)
+    if (outlookState === 'danger' && pendingExpenseTotal === 0 && model.upcomingItems[0]) {
+      const nextCommitment = model.upcomingItems[0];
+      items.push({
+        id: `commitment:${nextCommitment.id}`,
+        tag: 'Watch',
+        tone: TONE.watch,
+        title: `${nextCommitment.label} · ${formatCompact(nextCommitment.amount, sym, code)}`,
+        meta: nextCommitment.date ? `Due ${formatDueShort(nextCommitment.date)}` : 'Upcoming commitment',
+        onPress: () => {
+          Haptics.selectionAsync().catch(() => {});
+          setMathSheetKey('billsTotal');
+        },
+      });
+    }
+
+    const eligibleItems = items.filter((item) => !insightMemory.isSuppressed(item.id));
+    const selectedIds = new Set(
+      selectOutlookCandidates(
+        eligibleItems.map(priorityForSignal),
+        outlookState,
+        insightMemory.memory.events,
+        4
+      ).map((candidate) => candidate.id)
+    );
+
+    return eligibleItems
+      .filter((item) => selectedIds.has(item.id))
       .map((item) => ({
         ...item,
         onPress: () => {
@@ -1409,6 +1592,7 @@ export const ExpenseOutlook: React.FC = () => {
     categories,
     planTotal,
     bufferMultiple,
+    outlookState,
     patterns.recent7Daily,
     patterns.prior23Daily,
     sym,

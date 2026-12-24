@@ -8,6 +8,7 @@ import {
   ScrollView,
   Keyboard,
   ActivityIndicator,
+  Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -26,6 +27,7 @@ import * as Haptics from 'expo-haptics';
 
 import { AppText, SwipeDownSheet } from '@/components/ui';
 import { expenseColors } from '@/constants/expenseColors';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 interface PdfPasswordModalProps {
   visible: boolean;
@@ -59,7 +61,7 @@ export const PdfPasswordModal: React.FC<PdfPasswordModalProps> = ({
   const [selectedHint, setSelectedHint] = useState<string | null>(null);
 
   const shakeAnim = useRef(new Animated.Value(0)).current;
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   useEffect(() => {
     if (visible) {
@@ -140,6 +142,15 @@ export const PdfPasswordModal: React.FC<PdfPasswordModalProps> = ({
           width: '100%',
         }}
       >
+        <KeyboardAwareScrollView
+          style={{ width: '100%' }}
+          contentContainerStyle={{ paddingBottom: 8 }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+          bottomOffset={24}
+          extraKeyboardSpace={16}
+          showsVerticalScrollIndicator={false}
+        >
         {/* Header */}
           <View style={styles.headerRow}>
             <View style={styles.iconCircle}>
@@ -300,6 +311,7 @@ export const PdfPasswordModal: React.FC<PdfPasswordModalProps> = ({
               )}
             </TouchableOpacity>
           </View>
+        </KeyboardAwareScrollView>
       </Animated.View>
     </SwipeDownSheet>
   );

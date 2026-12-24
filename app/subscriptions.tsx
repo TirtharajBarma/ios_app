@@ -2,10 +2,9 @@ import React, { useState, useMemo, useEffect, useRef } from "react";
 import {
   View,
   StyleSheet,
-  ScrollView,
   TouchableOpacity,
   TextInput,
-  Keyboard,
+  KeyboardAvoidingView,
   Animated,
   Platform,
   Alert,
@@ -35,6 +34,7 @@ import { AppText, SubscriptionLogo, Loading, NativeLiquidMenu, type MenuAction }
 import { colors, spacing, radius, getCurrencySymbol } from "@/constants";
 import { toMonthly, getSubscriptionActivePrice } from "@/utils/date";
 import { convertCurrency } from "@/utils/currency";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 
 function SpringSubscriptionRow({
   sub,
@@ -148,44 +148,6 @@ export default function SubscriptionsListScreen() {
   const [hideExpired, setHideExpired] = useState(true);
   const [hideCancelled, setHideCancelled] = useState(false);
   const [hideEnding, setHideEnding] = useState(false);
-
-  const [keyboardVisible, setKeyboardVisible] = useState(false);
-  const searchBarBottom = useRef(new Animated.Value(insets.bottom + 12)).current;
-
-  useEffect(() => {
-    if (!keyboardVisible) {
-      searchBarBottom.setValue(insets.bottom + 12);
-    }
-  }, [insets.bottom, keyboardVisible]);
-
-  useEffect(() => {
-    const showSub = Keyboard.addListener(
-      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow",
-      (e) => {
-        setKeyboardVisible(true);
-        Animated.timing(searchBarBottom, {
-          toValue: e.endCoordinates.height + 10,
-          duration: e.duration || 250,
-          useNativeDriver: false,
-        }).start();
-      }
-    );
-    const hideSub = Keyboard.addListener(
-      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide",
-      (e) => {
-        setKeyboardVisible(false);
-        Animated.timing(searchBarBottom, {
-          toValue: insets.bottom + 12,
-          duration: (e && e.duration) || 250,
-          useNativeDriver: false,
-        }).start();
-      }
-    );
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, [insets.bottom]);
 
   useEffect(() => {
     loadSubscriptions();
@@ -452,9 +414,18 @@ export default function SubscriptionsListScreen() {
         </View>
       </View>
 
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        keyboardVerticalOffset={0}
+      >
       {/* Content Scroll */}
-      <ScrollView
+      <KeyboardAwareScrollView
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+        bottomOffset={24}
+        extraKeyboardSpace={16}
         contentContainerStyle={[
           styles.scrollContent,
           { paddingBottom: insets.bottom + 88 },
@@ -515,10 +486,10 @@ export default function SubscriptionsListScreen() {
             );
           })
         )}
-      </ScrollView>
+      </KeyboardAwareScrollView>
 
       {/* Floating Bottom Search Bar */}
-      <Animated.View style={[styles.searchBarWrapper, { bottom: searchBarBottom }]}>
+      <View style={[styles.searchBarWrapper, { bottom: insets.bottom + 12 }]}>
         <View style={styles.searchBar}>
           <Search size={18} color="rgba(255,255,255,0.4)" style={{ marginRight: 8 }} />
           <TextInput
@@ -531,41 +502,8 @@ export default function SubscriptionsListScreen() {
             clearButtonMode="while-editing"
           />
         </View>
-      </Animated.View>
-
-      {/* Done Button floating above search bar when keyboard is open */}
-      {keyboardVisible && (
-        <Animated.View
-          style={{
-            position: "absolute",
-            bottom: Animated.add(searchBarBottom, 56),
-            right: spacing[20],
-            zIndex: 9999,
-          }}
-        >
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => Keyboard.dismiss()}
-            style={{
-              backgroundColor: "rgba(30, 30, 30, 0.88)",
-              borderRadius: 24,
-              paddingHorizontal: spacing[20],
-              paddingVertical: 10,
-              borderWidth: 0.5,
-              borderColor: "rgba(255, 255, 255, 0.15)",
-              shadowColor: "#000000",
-              shadowOffset: { width: 0, height: 4 },
-              shadowOpacity: 0.3,
-              shadowRadius: 8,
-              elevation: 6,
-            }}
-          >
-            <AppText variant="callout" weight="700" color={colors.white}>
-              Done
-            </AppText>
-          </TouchableOpacity>
-        </Animated.View>
-      )}
+      </View>
+      </KeyboardAvoidingView>
     </View>
   );
 }

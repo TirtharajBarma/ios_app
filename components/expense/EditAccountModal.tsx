@@ -4,13 +4,12 @@ import {
   StyleSheet,
   TouchableOpacity,
   TextInput,
-  ScrollView,
   Alert,
-  KeyboardAvoidingView,
   Platform,
   Keyboard,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import {
   X,
   Landmark,
@@ -298,10 +297,7 @@ export const EditAccountModal: React.FC<EditAccountModalProps> = ({
         paddingHorizontal: 0,
       }}
     >
-      <KeyboardAvoidingView
-        style={styles.container}
-        behavior={Platform.OS === 'ios' ? undefined : 'height'}
-      >
+      <View style={styles.container}>
         {/* Header */}
         <View style={styles.header}>
           <View style={styles.headerSideLeft}>
@@ -338,7 +334,9 @@ export const EditAccountModal: React.FC<EditAccountModalProps> = ({
               {Platform.OS === 'ios' && isGlassEffectAPIAvailable() ? (
                 <GlassView
                   style={[styles.headerSaveBtn, styles.headerSaveBtnGlass]}
-                  isInteractive={true}
+                    // The outer TouchableOpacity owns the action. An interactive
+                    // GlassView here can swallow the tap on native sheet builds.
+                    isInteractive={false}
                   glassEffectStyle="regular"
                   colorScheme="dark"
                   tintColor={expenseColors.accentPeach}
@@ -356,13 +354,14 @@ export const EditAccountModal: React.FC<EditAccountModalProps> = ({
           </View>
         </View>
 
-        <ScrollView
+        <KeyboardAwareScrollView
           style={styles.scroll}
           contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(insets.bottom, 24) + 80 }]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="interactive"
-          automaticallyAdjustKeyboardInsets={false}
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+          bottomOffset={24}
+          extraKeyboardSpace={16}
         >
           {/* ACCOUNT NAME */}
           <View style={styles.section}>
@@ -817,8 +816,8 @@ export const EditAccountModal: React.FC<EditAccountModalProps> = ({
             </View>
           )}
 
-        </ScrollView>
-      </KeyboardAvoidingView>
+        </KeyboardAwareScrollView>
+      </View>
       <KeyboardDoneToolbar nativeID={EDIT_ACCOUNT_NUMERIC_TOOLBAR_ID} />
     </SwipeDownSheet>
   );
@@ -1175,6 +1174,8 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     padding: 0,
+    includeFontPadding: false,
+    textAlignVertical: 'center',
   },
   cycleDaySuffix: {
     color: '#696C75',

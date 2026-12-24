@@ -5,12 +5,11 @@ import {
   Modal,
   TouchableOpacity,
   TextInput,
-  ScrollView,
-  KeyboardAvoidingView,
   Platform,
   Keyboard,
   StatusBar,
 } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   X,
@@ -191,11 +190,7 @@ export const SetOpeningBalancesModal: React.FC<SetOpeningBalancesModalProps> = (
         onClose();
       }}
     >
-      <KeyboardAvoidingView
-        style={[styles.container, { paddingTop: androidTopPadding }]}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 24 : 0}
-      >
+      <View style={[styles.container, { paddingTop: androidTopPadding }]}>
         {/* iOS Drag Handle */}
         {Platform.OS === 'ios' && (
           <View style={styles.dragHandleContainer}>
@@ -224,13 +219,14 @@ export const SetOpeningBalancesModal: React.FC<SetOpeningBalancesModalProps> = (
           </TouchableOpacity>
         </View>
 
-        <ScrollView
+        <KeyboardAwareScrollView
           style={styles.scroll}
           contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(insets.bottom, 24) + 80 }]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="interactive"
-          automaticallyAdjustKeyboardInsets={true}
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+          bottomOffset={24}
+          extraKeyboardSpace={16}
         >
           {/* Guidance Notice */}
           <View style={styles.infoCard}>
@@ -414,7 +410,7 @@ export const SetOpeningBalancesModal: React.FC<SetOpeningBalancesModalProps> = (
               </TouchableOpacity>
             )}
           </View>
-        </ScrollView>
+        </KeyboardAwareScrollView>
 
         {/* Floating Bottom Save Action */}
         <View style={styles.footer}>
@@ -427,7 +423,7 @@ export const SetOpeningBalancesModal: React.FC<SetOpeningBalancesModalProps> = (
             <AppText style={styles.saveBtnText}>Save Balances & Continue →</AppText>
           </TouchableOpacity>
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 };
@@ -588,6 +584,8 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     padding: 0,
+    includeFontPadding: false,
+    textAlignVertical: 'center',
   },
   addAccountTriggerBtn: {
     flexDirection: 'row',

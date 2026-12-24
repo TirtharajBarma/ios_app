@@ -66,6 +66,7 @@ export default function UpdatesScreen() {
   const [isRestarting, setIsRestarting] = useState(false);
 
   const {
+    isEnabled,
     isUpdateAvailable,
     isUpdatePending,
     isDownloading,
@@ -359,6 +360,22 @@ export default function UpdatesScreen() {
               </View>
             </View>
           </View>
+        ) : manualStatus === 'dev_mode' || !isEnabled ? (
+          <View style={styles.sectionWrap}>
+            <View style={styles.cardGroup}>
+              <View style={styles.cardPadding}>
+                <View style={styles.centeredBlock}>
+                  <AlertCircle size={36} color={expenseColors.accentPeach} strokeWidth={2} />
+                  <AppText style={[styles.centeredTitle, { color: expenseColors.accentPeach }]}>
+                    Preview build required
+                  </AppText>
+                  <AppText style={styles.centeredSubtitle}>
+                    This development installation cannot receive over-the-air updates. Install the Cashveil preview build, then check again.
+                  </AppText>
+                </View>
+              </View>
+            </View>
+          </View>
         ) : manualStatus === 'error' || errorMessage ? (
           /* ── CASE 5: ERROR STATE ── */
           <View style={styles.sectionWrap}>
@@ -367,10 +384,10 @@ export default function UpdatesScreen() {
                 <View style={styles.centeredBlock}>
                   <AlertCircle size={36} color="#FF453A" strokeWidth={2} />
                   <AppText style={[styles.centeredTitle, { color: '#FF453A' }]}>
-                    Unable to Check for Updates
+                    Update service unavailable
                   </AppText>
                   <AppText style={styles.centeredSubtitle}>
-                    {errorMessage || 'An error occurred while checking for updates. Check your internet connection.'}
+                    {errorMessage || 'Cashveil could not complete the update check right now. Please try again.'}
                   </AppText>
                 </View>
 

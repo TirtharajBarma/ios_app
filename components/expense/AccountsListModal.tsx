@@ -6,7 +6,6 @@ import {
   TouchableOpacity,
   ScrollView,
   TextInput,
-  KeyboardAvoidingView,
   Keyboard,
   Platform,
   Alert,
@@ -14,6 +13,7 @@ import {
   Switch,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import {
   X,
   Plus,
@@ -740,10 +740,7 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
             paddingHorizontal: 0,
           }}
         >
-          <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? undefined : 'height'}
-            style={styles.actionSheetShell}
-          >
+          <View style={styles.actionSheetShell}>
             <View style={styles.goalSheetHeader}>
               <AppText style={styles.sheetHeaderTitle} numberOfLines={1}>
                 {actionType === 'deposit'
@@ -774,12 +771,13 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
               </View>
             </View>
 
-            <ScrollView
+            <KeyboardAwareScrollView
               style={styles.scroll}
               contentContainerStyle={styles.actionSheetScrollContent}
               keyboardShouldPersistTaps="handled"
-              keyboardDismissMode="interactive"
-              automaticallyAdjustKeyboardInsets={false}
+              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+              bottomOffset={24}
+              extraKeyboardSpace={16}
               showsVerticalScrollIndicator={false}
             >
               <View style={styles.drillGoalContextCard}>
@@ -899,7 +897,7 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
                   />
                 </View>
               )}
-            </ScrollView>
+            </KeyboardAwareScrollView>
 
             <View
               style={[
@@ -949,7 +947,7 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
                 )}
               </TouchableOpacity>
             </View>
-          </KeyboardAvoidingView>
+          </View>
           <KeyboardDoneToolbar nativeID={GOAL_ACTION_TOOLBAR_ID} />
         </SwipeDownSheet>
 
@@ -976,10 +974,7 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
             const savedNow = editingVault?.currentAmount || 0;
             const previewPct = parsedTarget > 0 ? Math.min(Math.round((savedNow / parsedTarget) * 100), 100) : 0;
             return (
-              <KeyboardAvoidingView
-                behavior={Platform.OS === 'ios' ? undefined : 'height'}
-                style={styles.goalSheetShell}
-              >
+              <View style={styles.goalSheetShell}>
                 <View style={styles.goalSheetHeader}>
                   <TouchableOpacity
                     onPress={() => {
@@ -1004,12 +999,13 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
                   </TouchableOpacity>
                 </View>
 
-                <ScrollView
+                <KeyboardAwareScrollView
                   style={styles.scroll}
                   contentContainerStyle={[styles.scrollContent, { paddingBottom: 24 }]}
                   keyboardShouldPersistTaps="handled"
-                  keyboardDismissMode="interactive"
-                  automaticallyAdjustKeyboardInsets={false}
+                  keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+                  bottomOffset={24}
+                  extraKeyboardSpace={16}
                   showsVerticalScrollIndicator={false}
                 >
                   <View style={styles.drillFormBody}>
@@ -1135,7 +1131,7 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
                       </View>
                     </View>
                   </View>
-                </ScrollView>
+                </KeyboardAwareScrollView>
 
                 <View
                   style={[
@@ -1181,7 +1177,7 @@ export const AccountsListModal: React.FC<AccountsListModalProps> = ({
                   </TouchableOpacity>
                 </View>
                 <KeyboardDoneToolbar nativeID={GOAL_FORM_TOOLBAR_ID} />
-              </KeyboardAvoidingView>
+              </View>
             );
           })()}
         </SwipeDownSheet>

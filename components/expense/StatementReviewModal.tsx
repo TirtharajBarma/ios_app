@@ -9,11 +9,11 @@ import {
   TextInput,
   Animated,
   useWindowDimensions,
-  KeyboardAvoidingView,
   Keyboard,
   StatusBar,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import {
   X,
   CheckSquare,
@@ -397,10 +397,8 @@ export const StatementReviewModal: React.FC<StatementReviewModalProps> = ({
       statusBarTranslucent={true}
       onRequestClose={onClose}
     >
-      <KeyboardAvoidingView
+      <View
         style={[styles.modalRoot, { paddingTop: androidTopPadding }]}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : 0}
       >
         {/* iOS Drag Handle */}
         {Platform.OS === 'ios' && (
@@ -491,12 +489,14 @@ export const StatementReviewModal: React.FC<StatementReviewModalProps> = ({
               STEP 0: TRANSACTIONS REVIEW & CATEGORIZATION
              ════════════════════════════════════════════════════════════════ */}
           <View style={[styles.stepPage, { width: screenWidth }]}>
-            <ScrollView
+            <KeyboardAwareScrollView
               style={styles.contentScroll}
               contentContainerStyle={styles.scrollContent}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
-              keyboardDismissMode="interactive"
+              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+              bottomOffset={24}
+              extraKeyboardSpace={16}
             >
               {/* Summary Metric Card */}
               <View style={styles.summaryCard}>
@@ -794,7 +794,7 @@ export const StatementReviewModal: React.FC<StatementReviewModalProps> = ({
                   );
                 })}
               </View>
-            </ScrollView>
+            </KeyboardAwareScrollView>
 
             {/* Step 0 Footer Action Button (Pinned to Bottom Safe Area) */}
             <View style={[styles.bottomFooter, { paddingBottom: insets.bottom > 0 ? Math.min(insets.bottom, 18) : 14 }]}>
@@ -816,12 +816,14 @@ export const StatementReviewModal: React.FC<StatementReviewModalProps> = ({
               STEP 1: SET OPENING BALANCES & ACCOUNT TYPES
              ════════════════════════════════════════════════════════════════ */}
           <View style={[styles.stepPage, { width: screenWidth }]}>
-            <ScrollView
+            <KeyboardAwareScrollView
               style={styles.contentScroll}
               contentContainerStyle={styles.scrollContent}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
-              keyboardDismissMode="interactive"
+              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+              bottomOffset={24}
+              extraKeyboardSpace={16}
             >
               {/* Guidance Notice */}
               <View style={styles.infoCard}>
@@ -1153,7 +1155,7 @@ export const StatementReviewModal: React.FC<StatementReviewModalProps> = ({
                   </TouchableOpacity>
                 )}
               </View>
-            </ScrollView>
+            </KeyboardAwareScrollView>
 
             {/* Step 1 Footer Action Buttons (Pinned to Bottom Safe Area) */}
             <View style={[styles.bottomFooterDual, { paddingBottom: insets.bottom > 0 ? Math.min(insets.bottom, 18) : 14 }]}>
@@ -1180,12 +1182,14 @@ export const StatementReviewModal: React.FC<StatementReviewModalProps> = ({
               STEP 2: MONTHLY SPENDING BUDGET GOAL
              ════════════════════════════════════════════════════════════════ */}
           <View style={[styles.stepPage, { width: screenWidth }]}>
-            <ScrollView
+            <KeyboardAwareScrollView
               style={styles.contentScroll}
               contentContainerStyle={styles.scrollContent}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
-              keyboardDismissMode="interactive"
+              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+              bottomOffset={24}
+              extraKeyboardSpace={16}
             >
               {/* Header Title Block */}
               <View style={styles.budgetHeaderBlock}>
@@ -1246,7 +1250,7 @@ export const StatementReviewModal: React.FC<StatementReviewModalProps> = ({
                   })}
                 </View>
               </View>
-            </ScrollView>
+            </KeyboardAwareScrollView>
 
             {/* Step 2 Footer Action Buttons (Pinned to Bottom Safe Area) */}
             <View style={[styles.bottomFooterDual, { paddingBottom: insets.bottom > 0 ? Math.min(insets.bottom, 18) : 14 }]}>
@@ -1269,7 +1273,7 @@ export const StatementReviewModal: React.FC<StatementReviewModalProps> = ({
             </View>
           </View>
         </Animated.View>
-      </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 };

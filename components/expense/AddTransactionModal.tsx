@@ -8,11 +8,10 @@ import {
   ScrollView,
   Switch,
   Platform,
-  KeyboardAvoidingView,
-  Keyboard,
   Alert,
   StatusBar,
 } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   X,
@@ -519,34 +518,6 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
       }
     }
   }, [visible, initialTransaction, initialTab, initialFromAccountId, initialToAccountId, initialAmount, initialNote]);
-
-  const scrollViewRef = useRef<ScrollView>(null);
-  const [keyboardHeight, setKeyboardHeight] = useState<number>(0);
-
-  const handleInputFocus = (offset: number) => {
-    setTimeout(() => {
-      scrollViewRef.current?.scrollTo({ y: offset, animated: true });
-    }, 120);
-  };
-
-  useEffect(() => {
-    const showSub = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
-      (e) => {
-        setKeyboardHeight(e.endCoordinates.height);
-      }
-    );
-    const hideSub = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
-      () => {
-        setKeyboardHeight(0);
-      }
-    );
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
 
   // Auto-calculate friend share
   const numAmount = parseAmountInput(amount);
@@ -1417,11 +1388,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
       statusBarTranslucent={true}
       onRequestClose={onClose}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 48 : 0}
-        style={[styles.container, { paddingTop: androidTopPadding }]}
-      >
+      <View style={[styles.container, { paddingTop: androidTopPadding }]}>
         {/* iOS Drag Handle */}
         {Platform.OS === 'ios' && (
           <View style={styles.dragHandleContainer}>
@@ -1448,8 +1415,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
           </TouchableOpacity>
         </View>
 
-        <ScrollView
-          ref={scrollViewRef}
+        <KeyboardAwareScrollView
           style={styles.scroll}
           contentContainerStyle={[
             styles.scrollContent,
@@ -1457,8 +1423,9 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
           ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="interactive"
-          automaticallyAdjustKeyboardInsets={true}
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+          bottomOffset={24}
+          extraKeyboardSpace={16}
           bounces={true}
           overScrollMode="never"
         >
@@ -1699,7 +1666,6 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                 placeholderTextColor="#555866"
                 value={debtPerson}
                 onChangeText={setDebtPerson}
-                onFocus={() => handleInputFocus(80)}
               />
             </View>
           )}
@@ -1720,7 +1686,6 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                 placeholderTextColor="#555866"
                 value={merchant}
                 onChangeText={handleMerchantChange}
-                onFocus={() => handleInputFocus(100)}
               />
 
               {/* Seamless Contextual Amount Suggestions */}
@@ -2313,7 +2278,6 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                         inputAccessoryViewID="add-tx-numeric-done"
                         value={yourShare}
                         onChangeText={setYourShare}
-                        onFocus={() => handleInputFocus(480)}
                       />
                     </View>
                     <View style={styles.splitHalfCardMuted}>
@@ -2343,7 +2307,6 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                         onChangeText={(t) => {
                           setSplitFriends(splitFriends.map((f) => f.id === friend.id ? { ...f, name: t } : f));
                         }}
-                        onFocus={() => handleInputFocus(550 + idx * 65)}
                       />
                       <View style={styles.splitFriendAmtWrap}>
                         <AppText style={styles.splitFriendAmtSym}>{sym}</AppText>
@@ -2362,7 +2325,6 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                               setYourShare(Math.max(0, numAmount - friendsSum).toString());
                             }
                           }}
-                          onFocus={() => handleInputFocus(550 + idx * 65)}
                         />
                       </View>
                       {splitFriends.length > 1 && (
@@ -2482,7 +2444,6 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                               } else {
                                 const suggested = numAmount > 0 ? Math.round(numAmount * 0.1).toString() : '1000';
                                 next[vault.id] = suggested;
-                                handleInputFocus(220);
                               }
                               return next;
                             });
@@ -2516,9 +2477,6 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
                                 keyboardType="decimal-pad"
                                 inputAccessoryViewID="add-tx-numeric-done"
                                 value={allocatedVal}
-                                onFocus={() => {
-                                  handleInputFocus(220);
-                                }}
                                 onChangeText={(t) => {
                                   setGoalAllocations((prev) => ({
                                     ...prev,
@@ -2600,7 +2558,6 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
               placeholderTextColor="#555866"
               value={note}
               onChangeText={setNote}
-              onFocus={() => handleInputFocus(180)}
             />
           </View>
 
@@ -2701,7 +2658,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
             {Platform.OS === 'ios' && isGlassEffectAPIAvailable() ? (
               <GlassView
                 style={[styles.saveBtn, { backgroundColor: 'transparent', marginTop: 0, overflow: 'hidden' }]}
-                isInteractive={true}
+                isInteractive={false}
                 glassEffectStyle="regular"
                 colorScheme="dark"
                 tintColor={modeThemeColor}
@@ -2736,7 +2693,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
               </AppText>
             )}
           </TouchableOpacity>
-        </ScrollView>
+        </KeyboardAwareScrollView>
 
         {/* CREATE QUICK PRESET SHEET */}
         <SwipeDownSheet
@@ -3143,7 +3100,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
             </TouchableOpacity>
           </View>
         </SwipeDownSheet>
-      </KeyboardAvoidingView>
+      </View>
       <KeyboardDoneToolbar nativeID="add-tx-numeric-done" />
     </Modal>
   );

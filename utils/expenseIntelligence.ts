@@ -813,7 +813,9 @@ export function buildExpenseIntelligence(input: ExpenseIntelligenceInput): Expen
       ? typicalMonthly - targetExpenses.spent - plannedCommitments - bufferTarget - goalReserve
       : liquidBalance - bufferTarget - plannedCommitments - goalReserve);
   const safeRemaining = roundMoney(Math.max(0, monthHeadroom));
-  const spentToday = roundMoney(targetDailyTotals.get(today) || 0);
+  // targetDailyTotals is keyed by day-of-month; `today` is an epoch day used
+  // for the rolling-history maps above.
+  const spentToday = roundMoney(isCurrentMonth ? targetDailyTotals.get(now.getDate()) || 0 : 0);
   const daysIncludingToday = isCurrentMonth ? Math.max(1, daysRemaining + 1) : 1;
   const daysAfterToday = isCurrentMonth ? Math.max(0, daysRemaining) : 0;
   const dayStartAllowance = roundMoney(
@@ -1246,6 +1248,8 @@ export function buildExpenseIntelligence(input: ExpenseIntelligenceInput): Expen
     },
     weeklySummary,
     spendingPath,
-    recommendations: recommendations.sort((a, b) => a.priority - b.priority).slice(0, 3),
+    // Keep the full ranked set. Outlook applies the final state-aware cap
+    // after it combines these with pending, receivables, habit, and goal signals.
+    recommendations: recommendations.sort((a, b) => a.priority - b.priority),
   };
 }

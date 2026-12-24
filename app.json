@@ -2,7 +2,7 @@
   "expo": {
     "name": "Cashveil",
     "slug": "subscription",
-    "version": "1.3.29",
+    "version": "1.4.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "cashveil",
@@ -84,15 +84,15 @@
       "googleIosClientId": "690943757954-rgckkbj3qq3ok09s4lke2h0godpf2kot.apps.googleusercontent.com",
       "googleAndroidClientId": "",
       "googleWebClientId": "",
-      "updateVersion": "v1.3.29",
-      "updateDescription": "Unified on-device daily limit, top-right fixed segmented pills, and Month Trajectory chart with Budget, Salary & Total money lines",
+      "updateVersion": "v1.4.0",
+      "updateDescription": "Premium keyboard-safe forms, truthful update diagnostics, and native update runtime boundary",
       "updateNotes": [
-        "Unified on-device daily limit, top-right fixed segmented pills, and Month Trajectory chart with Budget, Salary & Total money lines"
+        "Premium keyboard-safe forms, truthful update diagnostics, and native update runtime boundary"
       ],
-      "easUpdateMessage": "v1.3.29: Unified on-device daily limit, top-right fixed segmented pills, and Month Trajectory chart with Budget, Salary & Total money lines"
+      "easUpdateMessage": "v1.4.0: Premium keyboard-safe forms, truthful update diagnostics, and native update runtime boundary"
     },
     "owner": "tirtharaj_barma",
-    "runtimeVersion": "1",
+    "runtimeVersion": "1.4.0",
     "updates": {
       "url": "https://u.expo.dev/382b12ce-7c53-4d52-9dd2-8206e0bdea03",
       "checkAutomatically": "ON_LOAD",

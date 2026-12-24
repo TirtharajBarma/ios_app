@@ -1,6 +1,7 @@
 import "../global.css";
 import { Stack, useRouter } from "expo-router";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { KeyboardProvider } from "react-native-keyboard-controller";
 import { useEffect, useState, useRef } from "react";
 import { AppState, View, StyleSheet, TouchableOpacity, Platform } from "react-native";
 import { Lock } from "lucide-react-native";
@@ -187,15 +188,16 @@ export default function RootLayout() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <Stack
-        screenOptions={{
+      <KeyboardProvider>
+        <Stack
+          screenOptions={{
           headerShown: false,
           animation: "default",
           gestureEnabled: true,
           fullScreenGestureEnabled: Platform.OS === "ios",
           gestureDirection: "horizontal",
         }}
-      >
+        >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen
           name="quick-add-expense"
@@ -293,7 +295,8 @@ export default function RootLayout() {
             fullScreenGestureEnabled: true,
           }}
         />
-      </Stack>
+        </Stack>
+      </KeyboardProvider>
 
       {isObscured && !isLocked && <View pointerEvents="none" style={styles.privacyCover} />}
 

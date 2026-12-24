@@ -11,8 +11,6 @@ import {
   Platform,
   Animated,
   ActivityIndicator,
-  type ScrollView as RNScrollView,
-  KeyboardAvoidingView,
 } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -31,6 +29,7 @@ import { format, addMonths, addYears } from "date-fns";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
 import * as ImagePicker from "expo-image-picker";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 
 import { colors, spacing, radius, hexToRGBA, CURRENCIES, getCurrencySymbol } from "@/constants";
 import {
@@ -382,10 +381,6 @@ export default function UnifiedFormScreen() {
     return Number.isFinite(people) ? people : 1;
   }, [splitType, splitValue]);
 
-  const [splitCardY, setSplitCardY] = useState(0);
-  const [promoCardY, setPromoCardY] = useState(0);
-  const [notesCardY, setNotesCardY] = useState(0);
-
   const [showCustomCycleModal, setShowCustomCycleModal] = useState(false);
   const [isEditingName, setIsEditingName] = useState(false);
   const [nameBeforeEdit, setNameBeforeEdit] = useState("");
@@ -398,7 +393,6 @@ export default function UnifiedFormScreen() {
     "days",
   );
 
-  const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [previewAnim] = useState(() => new Animated.Value(1));
   const prevColorRef = useRef(selectedColor);
   useEffect(() => {
@@ -413,33 +407,6 @@ export default function UnifiedFormScreen() {
       }).start();
     }
   }, [selectedColor, previewAnim]);
-
-  const [animBottom] = useState(() => new Animated.Value(0));
-
-  useEffect(() => {
-    const showSub = Keyboard.addListener(
-      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow",
-      (e) => {
-        setKeyboardVisible(true);
-        Animated.timing(animBottom, {
-          toValue: e.endCoordinates.height + 10,
-          duration: e.duration || 250,
-          useNativeDriver: false,
-        }).start();
-      },
-    );
-    const hideSub = Keyboard.addListener(
-      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide",
-      () => {
-        setKeyboardVisible(false);
-        animBottom.setValue(0);
-      },
-    );
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, [animBottom]);
 
   const getYearRangeStart = (date: Date) => date.getFullYear() - 5;
   const [calendarMonth, setCalendarMonth] = useState(() =>
@@ -516,8 +483,6 @@ export default function UnifiedFormScreen() {
   );
   const [notes, setNotes] = useState(() => existingSub?.note || "");
 
-  const scrollRef = useRef<RNScrollView>(null);
-  const notesInputRef = useRef<TextInput>(null);
   const [initialFormState] = useState(() => ({
     selectedColor,
     serviceId,
@@ -949,34 +914,6 @@ export default function UnifiedFormScreen() {
     customCycleVal,
   ]);
 
-  const scrollAmountInput = () => {
-    setTimeout(
-      () => scrollRef.current?.scrollTo({ y: 130, animated: true }),
-      100,
-    );
-  };
-  const scrollCardToY = (y: number) => {
-    setTimeout(
-      () => scrollRef.current?.scrollTo({ y: y - 20, animated: true }),
-      150,
-    );
-  };
-  const scrollNotes = () => {
-    setTimeout(
-      () =>
-        scrollRef.current?.scrollTo({ y: notesCardY - 150, animated: true }),
-      150,
-    );
-  };
-
-  const isModalActive =
-    isEditingName ||
-    showColorEditModal ||
-    showCustomCycleModal ||
-    customizeVisible ||
-    activePicker !== null ||
-    activeDatePicker !== null;
-
   return (
     <View style={styles.container}>
       <LinearGradient
@@ -1019,17 +956,13 @@ export default function UnifiedFormScreen() {
         </PressableScale>
       </View>
 
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        keyboardVerticalOffset={Platform.OS === "ios" ? 12 : 0}
-      >
-        <ScrollView
-          ref={scrollRef}
+      <View style={{ flex: 1 }}>
+        <KeyboardAwareScrollView
           showsVerticalScrollIndicator={false}
-          keyboardDismissMode="on-drag"
+          keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
           keyboardShouldPersistTaps="handled"
-          automaticallyAdjustKeyboardInsets={true}
+          bottomOffset={24}
+          extraKeyboardSpace={16}
           contentContainerStyle={[
             styles.scrollContent,
             { paddingBottom: insets.bottom + spacing[40] },
@@ -1150,7 +1083,6 @@ export default function UnifiedFormScreen() {
                   keyboardType="decimal-pad"
                   value={amount}
                   onChangeText={setAmount}
-                  onFocus={scrollAmountInput}
                 />
                 <TouchableOpacity
                   onPress={handleCurrencyPress}
@@ -1343,7 +1275,6 @@ export default function UnifiedFormScreen() {
           {/* ── Split Bill (advanced) ──────────────────────────────── */}
           <View
             style={styles.advancedSection}
-            onLayout={(e) => setSplitCardY(e.nativeEvent.layout.y)}
           >
             <SectionCard>
               <SwitchRow
@@ -1421,7 +1352,6 @@ export default function UnifiedFormScreen() {
                     keyboardType="decimal-pad"
                     value={splitValue}
                     onChangeText={setSplitValue}
-                    onFocus={() => scrollCardToY(splitCardY)}
                   />
                   {Number(amount || 0) > 0 && (
                     <>
@@ -1459,7 +1389,6 @@ export default function UnifiedFormScreen() {
           {/* ── Promo (advanced) ───────────────────────────────────── */}
           <View
             style={styles.advancedSection}
-            onLayout={(e) => setPromoCardY(e.nativeEvent.layout.y)}
           >
             <SectionCard>
               <SwitchRow
@@ -1486,7 +1415,6 @@ export default function UnifiedFormScreen() {
                     keyboardType="decimal-pad"
                     value={promoPrice}
                     onChangeText={setPromoPrice}
-                    onFocus={() => scrollCardToY(promoCardY)}
                   />
                   <RowDivider />
                   {/* Promo duration — full-width segmented then number */}
@@ -1543,7 +1471,6 @@ export default function UnifiedFormScreen() {
                     keyboardType="number-pad"
                     value={promoDurationValue}
                     onChangeText={setPromoDurationValue}
-                    onFocus={() => scrollCardToY(promoCardY)}
                   />
                 </>
               )}
@@ -1551,7 +1478,7 @@ export default function UnifiedFormScreen() {
           </View>
 
           {/* ── Notes ──────────────────────────────────────────────── */}
-          <View onLayout={(e) => setNotesCardY(e.nativeEvent.layout.y)}>
+          <View>
             <SectionCard style={{ paddingVertical: 14 }}>
               <AppText
                 variant="caption1"
@@ -1562,21 +1489,19 @@ export default function UnifiedFormScreen() {
                 NOTE
               </AppText>
               <TextInput
-                ref={notesInputRef}
                 style={styles.notesInput}
                 placeholder="Write something..."
                 placeholderTextColor={colors.textMuted}
                 value={notes}
                 onChangeText={setNotes}
-                onFocus={scrollNotes}
                 multiline
                 numberOfLines={4}
               />
             </SectionCard>
           </View>
 
-        </ScrollView>
-      </KeyboardAvoidingView>
+        </KeyboardAwareScrollView>
+      </View>
 
       {/* ── Customization Sheet ────────────────────────────────────── */}
       <SwipeDownSheet
@@ -1985,9 +1910,13 @@ export default function UnifiedFormScreen() {
         animationType="fade"
         onRequestClose={() => setShowCustomCycleModal(false)}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        <KeyboardAwareScrollView
           style={{ flex: 1 }}
+          contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+          bottomOffset={24}
+          extraKeyboardSpace={16}
         >
           <View style={styles.dropdownOverlay}>
             <TouchableOpacity
@@ -2074,7 +2003,7 @@ export default function UnifiedFormScreen() {
               </View>
             </View>
           </View>
-        </KeyboardAvoidingView>
+        </KeyboardAwareScrollView>
       </Modal>
 
       {/* ── Date Picker Modal ──────────────────────────────────────── */}
@@ -2351,9 +2280,13 @@ export default function UnifiedFormScreen() {
           style={styles.datePickerBackdrop}
           onPress={() => setShowColorEditModal(false)}
         />
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        <KeyboardAwareScrollView
           style={{ flex: 1 }}
+          contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+          bottomOffset={24}
+          extraKeyboardSpace={16}
         >
           <View style={{ flex: 1, justifyContent: "center", paddingHorizontal: 36 }} pointerEvents="box-none">
             <BlurView intensity={80} tint="dark" style={styles.datePickerModalRelative}>
@@ -2438,30 +2371,9 @@ export default function UnifiedFormScreen() {
               </View>
             </BlurView>
           </View>
-        </KeyboardAvoidingView>
+        </KeyboardAwareScrollView>
       </Modal>
 
-      {/* ── Keyboard Done Button ───────────────────────────────────── */}
-      {keyboardVisible && !isModalActive && (
-        <Animated.View
-          style={{
-            position: "absolute",
-            bottom: animBottom,
-            left: spacing[20],
-            zIndex: 9999,
-          }}
-        >
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => Keyboard.dismiss()}
-            style={styles.kbDoneBtn}
-          >
-            <AppText variant="callout" weight="700" color={colors.white}>
-              Done
-            </AppText>
-          </TouchableOpacity>
-        </Animated.View>
-      )}
     </View>
   );
 }
@@ -3006,21 +2918,6 @@ const styles = StyleSheet.create({
   monthYearGridItemActive: {
     backgroundColor: "#3A3A3C",
     borderColor: "rgba(255, 255, 255, 0.2)",
-  },
-
-  // Keyboard done
-  kbDoneBtn: {
-    backgroundColor: "rgba(30, 30, 30, 0.88)",
-    borderRadius: 24,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderWidth: 0.5,
-    borderColor: "rgba(255, 255, 255, 0.15)",
-    shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 6,
   },
 
   // Trial presets

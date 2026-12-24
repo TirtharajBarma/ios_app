@@ -5,11 +5,9 @@ import {
   Modal,
   TouchableOpacity,
   TextInput,
-  KeyboardAvoidingView,
   Platform,
   Keyboard,
   StatusBar,
-  ScrollView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Target, X, Check, ArrowRight, Sparkles } from 'lucide-react-native';
@@ -19,6 +17,7 @@ import { AppText } from '@/components/ui';
 import { useExpenseStore } from '@/store/useExpenseStore';
 import { useShallow } from 'zustand/react/shallow';
 import { expenseColors } from '@/constants/expenseColors';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 interface SetBudgetModalProps {
   visible: boolean;
@@ -91,10 +90,8 @@ export const SetBudgetModal: React.FC<SetBudgetModalProps> = ({
         onClose();
       }}
     >
-      <KeyboardAvoidingView
+      <View
         style={[styles.container, { paddingTop: androidTopPadding }]}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : 0}
       >
         {/* Drag Handle */}
         {Platform.OS === 'ios' && (
@@ -131,13 +128,14 @@ export const SetBudgetModal: React.FC<SetBudgetModalProps> = ({
         </View>
 
         {/* Content Body wrapped in ScrollView for guaranteed keyboard avoidance */}
-        <ScrollView
+        <KeyboardAwareScrollView
           style={{ flex: 1 }}
           contentContainerStyle={{ paddingBottom: 24 }}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="interactive"
-          automaticallyAdjustKeyboardInsets={true}
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+          bottomOffset={24}
+          extraKeyboardSpace={16}
         >
           <View style={styles.contentBody}>
             {/* Informational Box */}
@@ -199,7 +197,7 @@ export const SetBudgetModal: React.FC<SetBudgetModalProps> = ({
               </View>
             </View>
           </View>
-        </ScrollView>
+        </KeyboardAwareScrollView>
 
         {/* Bottom Save Action Button */}
         <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 16) }]}>
@@ -212,7 +210,7 @@ export const SetBudgetModal: React.FC<SetBudgetModalProps> = ({
             <ArrowRight size={18} color="#0D0E12" strokeWidth={2.8} />
           </TouchableOpacity>
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 };

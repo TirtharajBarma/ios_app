@@ -1,11 +1,11 @@
-import React, { useState, useCallback, useMemo, useEffect } from "react";
+import React, { useState, useCallback, useMemo } from "react";
 import {
   View,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
   TextInput,
-  Keyboard,
+  KeyboardAvoidingView,
   Platform,
 } from "react-native";
 import { useRouter } from "expo-router";
@@ -13,7 +13,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { X, Search, Plus } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
-import Animated, { useAnimatedKeyboard, useAnimatedStyle } from "react-native-reanimated";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 
 import { colors, spacing } from "@/constants";
 import { AppText, LogoCircle, PressableScale } from "@/components/ui";
@@ -53,26 +53,6 @@ export default function AddSearchScreen() {
   const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<string>("For You");
   const [query, setQuery] = useState("");
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
-
-  // Monitor keyboard height dynamically for absolute floating search bar positioning
-  useEffect(() => {
-    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
-    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
-
-    const showSub = Keyboard.addListener(showEvent, (e) => {
-      setKeyboardHeight(e.endCoordinates.height);
-    });
-    const hideSub = Keyboard.addListener(hideEvent, () => {
-      setKeyboardHeight(0);
-    });
-
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
-
   const handleClose = useCallback(() => {
     Haptics.selectionAsync();
     router.back();
@@ -153,18 +133,6 @@ export default function AddSearchScreen() {
   const essentialColumns = useMemo(() => chunk(essentialServices, 3), [essentialServices]);
   const appSubColumns = useMemo(() => chunk(appSubscriptions, 3), [appSubscriptions]);
 
-  const keyboard = useAnimatedKeyboard();
-  const animatedSearchStyle = useAnimatedStyle(() => {
-    if (Platform.OS !== "ios") {
-      return { transform: [{ translateY: 0 }] };
-    }
-    const kHeight = keyboard.height.value;
-    const translation = kHeight > 0 ? -(kHeight - insets.bottom) : 0;
-    return {
-      transform: [{ translateY: translation }],
-    };
-  });
-
   return (
     <View style={styles.container}>
       <LinearGradient
@@ -183,15 +151,22 @@ export default function AddSearchScreen() {
       </View>
 
       {/* Main content or Search Overlay */}
-      <View style={styles.body}>
+      <KeyboardAvoidingView
+        style={styles.body}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        keyboardVerticalOffset={0}
+      >
         {query.trim().length > 0 ? (
           // Search results view
-          <ScrollView
+          <KeyboardAwareScrollView
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+            bottomOffset={24}
+            extraKeyboardSpace={16}
             contentContainerStyle={[
               styles.searchResultsContainer,
-              { paddingBottom: (Platform.OS === "ios" ? keyboardHeight : 0) + insets.bottom + 80 },
+              { paddingBottom: insets.bottom + 80 },
             ]}
           >
             {filteredSearchList.length === 0 ? (
@@ -242,12 +217,15 @@ export default function AddSearchScreen() {
                 </PressableScale>
               ))
             )}
-          </ScrollView>
+          </KeyboardAwareScrollView>
         ) : (
           // Categorized scroll view
-          <ScrollView
+          <KeyboardAwareScrollView
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+            bottomOffset={24}
+            extraKeyboardSpace={16}
             contentContainerStyle={[
               styles.scrollContent,
               { paddingBottom: insets.bottom + 100 },
@@ -416,11 +394,11 @@ export default function AddSearchScreen() {
                 ))}
               </View>
             )}
-          </ScrollView>
+          </KeyboardAwareScrollView>
         )}
 
         {/* Floating bottom search bar */}
-        <Animated.View style={[styles.floatingSearchWrapper, { bottom: insets.bottom + 12 }, animatedSearchStyle]}>
+        <View style={[styles.floatingSearchWrapper, { bottom: insets.bottom + 12 }]}>
           <View style={styles.floatingSearchBar}>
             <Search size={18} color={colors.textMuted} style={{ marginRight: spacing[8] }} />
             <TextInput
@@ -433,8 +411,8 @@ export default function AddSearchScreen() {
               clearButtonMode="while-editing"
             />
           </View>
-        </Animated.View>
-      </View>
+        </View>
+      </KeyboardAvoidingView>
     </View>
   );
 }

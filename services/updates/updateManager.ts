@@ -76,6 +76,30 @@ export interface AppUpdateInfo {
   contactAdmin: (targetVersion?: string) => Promise<void>;
 }
 
+/** Keep update failures honest: an OTA service/configuration failure is not proof that the device is offline. */
+export function getUpdateErrorMessage(error: unknown, operation: 'check' | 'download' = 'check'): string {
+  const raw = error instanceof Error ? error.message : String(error ?? '');
+  const message = raw.toLowerCase();
+
+  if (/not_available_in_dev_client|not available in dev client|development client|dev client/.test(message)) {
+    return 'Over-the-air updates are unavailable in this development build. Install the preview build to receive Cashveil updates.';
+  }
+
+  if (/network|internet|timeout|timed out|fetch|connection|socket|offline/.test(message)) {
+    return operation === 'download'
+      ? "The update download couldn't reach Expo's update service. Your internet may still be working; try again shortly."
+      : "Cashveil couldn't reach Expo's update service. Your internet may still be working; try again shortly.";
+  }
+
+  if (/channel|runtime|manifest|configuration|configured|project id|update url|header|404|401|403/.test(message)) {
+    return 'The update service rejected this build configuration. Your data and app are safe; this needs an update-channel check.';
+  }
+
+  return operation === 'download'
+    ? "The update couldn't be downloaded right now. Please try again."
+    : "Cashveil couldn't complete the update check right now. Please try again.";
+}
+
 // ── Semantic Version Utilities ─────────────────────────────
 
 export interface SemVer {
@@ -870,9 +894,16 @@ export function useAppUpdateManager(): AppUpdateInfo {
           setActiveVersion(CURRENT_RELEASE_VERSION);
         }
       }
-    } catch {
+    } catch (error) {
+      logInfo('update', 'Update check failed', {
+        message: error instanceof Error ? error.message : String(error),
+        updatesEnabled: Updates.isEnabled,
+        channel: Updates.channel || null,
+        runtimeVersion: Updates.runtimeVersion || null,
+        isEmbeddedLaunch: Updates.isEmbeddedLaunch,
+      });
       setManualStatus('error');
-      setErrorMessage('Unable to check for updates. Check your internet connection.');
+      setErrorMessage(getUpdateErrorMessage(error, 'check'));
     }
   }, [activeVersion, currentlyRunning, history]);
 
@@ -904,9 +935,10 @@ export function useAppUpdateManager(): AppUpdateInfo {
 
       setManualStatus('downloaded');
       logAction('update', 'Downloaded update successfully');
-    } catch {
+    } catch (error) {
+      logInfo('update', 'Update download failed', { message: error instanceof Error ? error.message : String(error) });
       setManualStatus('error');
-      setErrorMessage('Download failed. Please check your internet connection.');
+      setErrorMessage(getUpdateErrorMessage(error, 'download'));
     } finally {
       setIsManualDownloading(false);
     }
@@ -985,8 +1017,8 @@ export function useAppUpdateManager(): AppUpdateInfo {
     availableRelease,
     history,
     updateId: currentlyRunning.updateId || Updates.updateId || null,
-    channel: Updates.channel || 'preview',
-    runtimeVersion: Updates.runtimeVersion || '1',
+    channel: Updates.channel || 'Unavailable',
+    runtimeVersion: Updates.runtimeVersion || 'Unavailable',
     isEmbeddedLaunch: currentlyRunning.isEmbeddedLaunch,
     createdAt: currentlyRunning.createdAt || Updates.createdAt || null,
     lastCheckedAt,

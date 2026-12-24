@@ -18,6 +18,7 @@ import {
 import { useRouter, useNavigation, useFocusEffect, useScrollToTop } from 'expo-router';
 import { handleTabFocus } from '@/services/navigation/tabTracker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import {
   ChevronRight,
   Share2,
@@ -999,12 +1000,13 @@ export const ExpenseSettings: React.FC = () => {
             </View>
           </View>
 
-          <ScrollView
+          <KeyboardAwareScrollView
             bounces={false}
             keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="interactive"
+            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
             showsVerticalScrollIndicator={false}
-            automaticallyAdjustKeyboardInsets={true}
+            bottomOffset={24}
+            extraKeyboardSpace={16}
             contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 24) + 32 }}
           >
             {/* Category Name Input */}
@@ -1103,7 +1105,7 @@ export const ExpenseSettings: React.FC = () => {
                 </AppText>
               </TouchableOpacity>
             )}
-          </ScrollView>
+          </KeyboardAwareScrollView>
         </View>
       </SwipeDownSheet>
 
@@ -1153,13 +1155,14 @@ export const ExpenseSettings: React.FC = () => {
           </View>
 
           {/* Currencies List */}
-          <ScrollView
+          <KeyboardAwareScrollView
             showsVerticalScrollIndicator={false}
-            keyboardDismissMode="interactive"
+            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
             keyboardShouldPersistTaps="handled"
             onScrollBeginDrag={() => Keyboard.dismiss()}
             contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
-            automaticallyAdjustKeyboardInsets={true}
+            bottomOffset={24}
+            extraKeyboardSpace={16}
           >
             {filteredCurrencies.map((item) => {
               const isSelected = currencyCode === item.code;
@@ -1219,7 +1222,7 @@ export const ExpenseSettings: React.FC = () => {
                 </TouchableOpacity>
               );
             })}
-          </ScrollView>
+          </KeyboardAwareScrollView>
         </View>
       </SwipeDownSheet>
 

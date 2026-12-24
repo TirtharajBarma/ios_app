@@ -49,10 +49,8 @@ assert(
   model.budgetHealth.projectedMonthEnd === model.currentMonth.projectedSpend,
   'budget health uses the canonical projection'
 );
-assert(
-  model.safeToSpend.today > 0,
-  'today allowance should be positive'
-);
+assert(model.safeToSpend.spentToday === 100, 'spentToday includes today\'s expense');
+assert(model.safeToSpend.today === 0, 'today allowance subtracts today\'s expense');
 assert(
   model.safeToSpend.today === Math.max(0, model.safeToSpend.dayStartAllowance - model.safeToSpend.spentToday),
   'today allowance relationship'

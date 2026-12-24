@@ -4,8 +4,6 @@ import {
   StyleSheet,
   TouchableOpacity,
   TextInput,
-  ScrollView,
-  KeyboardAvoidingView,
   Platform,
   Keyboard,
 } from "react-native";
@@ -18,6 +16,7 @@ import { colors, spacing, radius } from "@/constants";
 import { AppText, ProfileAvatar } from "@/components/ui";
 import { useSettingsStore } from "@/store/useSettingsStore";
 import { AVATAR_OPTIONS, AvatarOption } from "@/constants/avatars";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 
 export default function PersonalizationScreen() {
   const router = useRouter();
@@ -39,10 +38,9 @@ export default function PersonalizationScreen() {
   const [selectedAvatar, setSelectedAvatar] = useState(userAvatarId || "avatar_astro");
   const [saved, setSaved] = useState(false);
   
-  const scrollRef = useRef<ScrollView>(null);
-  const nameRef = useRef<TextInput>(null);
-  const emailRef = useRef<TextInput>(null);
-  const taglineRef = useRef<TextInput>(null);
+  const nameRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const emailRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const taglineRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   useEffect(() => {
     setNameInput(userName);
@@ -71,18 +69,8 @@ export default function PersonalizationScreen() {
     taglineInput.trim() !== userTagline ||
     selectedAvatar !== (userAvatarId || "avatar_astro");
 
-  const handleFocus = (offset: number) => {
-    setTimeout(() => {
-      scrollRef.current?.scrollTo({ y: offset, animated: true });
-    }, 100);
-  };
-
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-      style={[styles.container, { paddingTop: insets.top }]}
-      keyboardVerticalOffset={Platform.OS === "ios" ? 24 : 0}
-    >
+    <View style={[styles.container, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity
@@ -118,12 +106,12 @@ export default function PersonalizationScreen() {
         </TouchableOpacity>
       </View>
 
-      <ScrollView
-        ref={scrollRef}
+      <KeyboardAwareScrollView
         showsVerticalScrollIndicator={false}
-        keyboardDismissMode="interactive"
+        keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
         keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets={true}
+        bottomOffset={24}
+        extraKeyboardSpace={16}
         contentContainerStyle={[
           styles.scrollContent,
           { paddingBottom: insets.bottom + spacing[48] },
@@ -243,7 +231,6 @@ export default function PersonalizationScreen() {
                 autoCorrect={false}
                 onSubmitEditing={() => emailRef.current?.focus()}
                 blurOnSubmit={false}
-                onFocus={() => handleFocus(120)}
               />
             </View>
             <View style={styles.inputDivider} />
@@ -267,7 +254,6 @@ export default function PersonalizationScreen() {
                 returnKeyType="next"
                 onSubmitEditing={() => taglineRef.current?.focus()}
                 blurOnSubmit={false}
-                onFocus={() => handleFocus(180)}
               />
             </View>
             <View style={styles.inputDivider} />
@@ -288,7 +274,6 @@ export default function PersonalizationScreen() {
                 returnKeyType="done"
                 onSubmitEditing={handleSave}
                 autoCapitalize="sentences"
-                onFocus={() => handleFocus(240)}
               />
             </View>
           </View>
@@ -300,8 +285,8 @@ export default function PersonalizationScreen() {
             Your custom identity avatar and name personalize your on-device dashboard. All information is stored 100% locally with zero cloud telemetry.
           </AppText>
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </KeyboardAwareScrollView>
+    </View>
   );
 }
 

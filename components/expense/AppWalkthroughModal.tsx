@@ -10,10 +10,10 @@ import {
   useWindowDimensions,
   StatusBar,
   Alert,
-  KeyboardAvoidingView,
   Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import {
   ChevronRight,
   ChevronLeft,
@@ -90,8 +90,7 @@ export const AppWalkthroughModal: React.FC<AppWalkthroughModalProps> = ({ visibl
 
   const sym = currencySymbol || '₹';
   const [currentMoment, setCurrentMoment] = useState<number>(0);
-  const scrollRef = useRef<ScrollView>(null);
-  const profileScrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
 
   // Profile Inputs for Final Moment — strictly empty on start
   const [inputName, setInputName] = useState<string>('');
@@ -354,11 +353,8 @@ export const AppWalkthroughModal: React.FC<AppWalkthroughModalProps> = ({ visibl
       onRequestClose={handleComplete}
       statusBarTranslucent
     >
-      <StatusBar barStyle="light-content" backgroundColor="#101114" />
-      <KeyboardAvoidingView
-        style={{ flex: 1, backgroundColor: '#101114' }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
+      <StatusBar barStyle="light-content" />
+      <View style={{ flex: 1, backgroundColor: '#101114' }}>
         <View style={[styles.canvas, { paddingTop: Math.max(insets.top + 12, 28) }]}>
           {/* Top Minimal Segmented Progress Bar */}
           <View style={styles.topBar}>
@@ -838,11 +834,12 @@ export const AppWalkthroughModal: React.FC<AppWalkthroughModalProps> = ({ visibl
             /* ══════════════════════════════════════════════════════════
                MOMENT 7: PERSONAL PROFILE CREATION (SCROLLABLE & SAFE)
                ══════════════════════════════════════════════════════════ */
-            <ScrollView
-              ref={profileScrollRef}
+            <KeyboardAwareScrollView
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
-              keyboardDismissMode="interactive"
+              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+              bottomOffset={24}
+              extraKeyboardSpace={16}
               contentContainerStyle={[
                 styles.profileScrollContainer,
                 { paddingBottom: Math.max(insets.bottom + 24, 40) },
@@ -929,11 +926,6 @@ export const AppWalkthroughModal: React.FC<AppWalkthroughModalProps> = ({ visibl
                         autoCapitalize="words"
                         autoCorrect={false}
                         returnKeyType="next"
-                        onFocus={() => {
-                          setTimeout(() => {
-                            profileScrollRef.current?.scrollTo({ y: 30, animated: true });
-                          }, 100);
-                        }}
                       />
                     </View>
                   </View>
@@ -952,11 +944,6 @@ export const AppWalkthroughModal: React.FC<AppWalkthroughModalProps> = ({ visibl
                         autoCorrect={false}
                         keyboardType="email-address"
                         returnKeyType="done"
-                        onFocus={() => {
-                          setTimeout(() => {
-                            profileScrollRef.current?.scrollTo({ y: 90, animated: true });
-                          }, 100);
-                        }}
                         onSubmitEditing={() => {
                           if (isNameFilled) handleComplete();
                         }}
@@ -998,10 +985,10 @@ export const AppWalkthroughModal: React.FC<AppWalkthroughModalProps> = ({ visibl
                   </AppText>
                 )}
               </View>
-            </ScrollView>
+            </KeyboardAwareScrollView>
           )}
         </View>
-      </KeyboardAvoidingView>
+      </View>
 
       {/* Real Modals connected from setup actions */}
       <EditAccountModal
@@ -1023,9 +1010,13 @@ export const AppWalkthroughModal: React.FC<AppWalkthroughModalProps> = ({ visibl
             setCustomBudgetInput('');
           }}
         >
-          <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          <KeyboardAwareScrollView
             style={styles.budgetModalBackdrop}
+            contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+            bottomOffset={24}
+            extraKeyboardSpace={16}
           >
             <View style={styles.budgetModalCard}>
               <AppText style={styles.budgetModalTitle}>Monthly Spending Target</AppText>
@@ -1097,7 +1088,7 @@ export const AppWalkthroughModal: React.FC<AppWalkthroughModalProps> = ({ visibl
                 <AppText style={styles.budgetCancelBtnText}>Cancel</AppText>
               </TouchableOpacity>
             </View>
-          </KeyboardAvoidingView>
+          </KeyboardAwareScrollView>
         </Modal>
       )}
 

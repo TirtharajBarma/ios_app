@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import {
   ChevronLeft,
   ChevronDown,
@@ -598,12 +599,16 @@ export default function ReceivablesScreen() {
         </TouchableOpacity>
       </View>
 
-      <ScrollView
+      <KeyboardAwareScrollView
         style={styles.scrollView}
         contentContainerStyle={[
           styles.scrollContent,
           { paddingBottom: insets.bottom + 40 },
         ]}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+        bottomOffset={24}
+        extraKeyboardSpace={16}
         showsVerticalScrollIndicator={false}
       >
         {/* ── HERO POSITION CARD ── */}
@@ -1292,7 +1297,7 @@ export default function ReceivablesScreen() {
             )}
           </View>
         )}
-      </ScrollView>
+      </KeyboardAwareScrollView>
 
       {/* ── SETTLEMENT BOTTOM SHEET MODAL ── */}
       <Modal

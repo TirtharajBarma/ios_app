@@ -4,11 +4,9 @@ import {
   StyleSheet,
   Modal,
   TouchableOpacity,
-  ScrollView,
   Platform,
   Alert,
   TextInput,
-  KeyboardAvoidingView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -41,6 +39,16 @@ import {
   findMatchingExistingTransaction,
 } from '@/services/expense/autoTrackService';
 import { useInsightMemory } from '@/utils/insightMemory';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
+
+function formatSenderLabel(sender: string): string {
+  const trimmed = sender.trim();
+  const match = trimmed.match(/^"?([^"<]+?)"?\s*<([^>]+)>$/);
+  if (match && match[1].trim().toLowerCase() === match[2].trim().toLowerCase()) {
+    return match[2].trim();
+  }
+  return trimmed;
+}
 
 interface ReviewPendingModalProps {
   visible: boolean;
@@ -218,9 +226,8 @@ export const ReviewPendingModal: React.FC<ReviewPendingModalProps> = ({
       presentationStyle="pageSheet"
       onRequestClose={onClose}
     >
-      <KeyboardAvoidingView
+      <View
         style={[styles.container, { paddingTop: Platform.OS === 'android' ? insets.top : spacing[16] }]}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         {/* Header */}
         <View style={styles.header}>
@@ -368,14 +375,16 @@ export const ReviewPendingModal: React.FC<ReviewPendingModalProps> = ({
             ) : null}
           </View>
         ) : (
-          <ScrollView
+          <KeyboardAwareScrollView
             contentContainerStyle={[
               styles.scrollContent,
               { paddingBottom: insets.bottom + 90 },
             ]}
             showsVerticalScrollIndicator={false}
-            keyboardDismissMode="on-drag"
+            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
             keyboardShouldPersistTaps="handled"
+            bottomOffset={24}
+            extraKeyboardSpace={16}
           >
             {displayedItems.map((tx) => {
               const isExpense = tx.type === 'expense';
@@ -419,11 +428,21 @@ export const ReviewPendingModal: React.FC<ReviewPendingModalProps> = ({
                       ) : (
                         <Smartphone size={12} color={colors.textMuted} />
                       )}
-                      <AppText variant="caption2" color={colors.textMuted} weight="600">
-                        {tx.sender}
+                      <AppText
+                        variant="caption2"
+                        color={colors.textMuted}
+                        weight="600"
+                        numberOfLines={1}
+                        style={styles.senderText}
+                      >
+                        {formatSenderLabel(tx.sender)}
                       </AppText>
                     </View>
-                    <AppText variant="caption2" color="rgba(255,255,255,0.4)">
+                    <AppText
+                      variant="caption2"
+                      color="rgba(255,255,255,0.4)"
+                      style={styles.dateText}
+                    >
                       {formatToDDMMYYYY(tx.date)}
                     </AppText>
                   </View>
@@ -570,7 +589,7 @@ export const ReviewPendingModal: React.FC<ReviewPendingModalProps> = ({
                 </View>
               );
             })}
-          </ScrollView>
+          </KeyboardAwareScrollView>
         )}
 
         {/* Batch Footer */}
@@ -601,7 +620,7 @@ export const ReviewPendingModal: React.FC<ReviewPendingModalProps> = ({
             )}
           </View>
         ) : null}
-      </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 };
@@ -710,15 +729,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: spacing[8],
   },
   senderPill: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 1,
+    minWidth: 0,
     gap: 4,
     backgroundColor: 'rgba(255,255,255,0.06)',
     paddingHorizontal: spacing[8],
     paddingVertical: 2,
     borderRadius: radius[8],
+  },
+  senderText: {
+    flexShrink: 1,
+  },
+  dateText: {
+    flexShrink: 0,
   },
   cardMain: {
     flexDirection: 'row',

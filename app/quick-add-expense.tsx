@@ -5,7 +5,6 @@ import {
   ScrollView,
   TouchableOpacity,
   StyleSheet,
-  KeyboardAvoidingView,
   Platform,
   Animated,
 } from 'react-native';
@@ -18,6 +17,7 @@ import { AppText } from '@/components/ui';
 import { useExpenseStore, getUserCategories } from '@/store/useExpenseStore';
 import { createExpense, localISODate } from '@/services/expense/createExpense';
 import { expenseColors } from '@/constants/expenseColors';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 type PickerItem = { id: string; name: string };
 
@@ -202,11 +202,7 @@ export default function QuickAddExpenseScreen() {
   const canSave = !isNaN(parsedAmount) && parsedAmount > 0 && Boolean(effectiveAccountId) && Boolean(effectiveCategoryId);
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={{ flex: 1, backgroundColor: expenseColors.bgPrimary }}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : 0}
-    >
+    <View style={{ flex: 1, backgroundColor: expenseColors.bgPrimary }}>
       <View
         style={[
           styles.container,
@@ -230,11 +226,12 @@ export default function QuickAddExpenseScreen() {
           <View style={styles.iconButton} />
         </View>
 
-        <ScrollView
+        <KeyboardAwareScrollView
           contentContainerStyle={[styles.content, { paddingBottom: 24 }]}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="interactive"
-          automaticallyAdjustKeyboardInsets={true}
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+          bottomOffset={24}
+          extraKeyboardSpace={16}
           showsVerticalScrollIndicator={false}
         >
           {/* Amount Card */}
@@ -287,7 +284,7 @@ export default function QuickAddExpenseScreen() {
           </View>
 
           {error ? <AppText style={styles.error}>{error}</AppText> : null}
-        </ScrollView>
+        </KeyboardAwareScrollView>
 
         {/* Save Button with Spring Physics */}
         <Animated.View style={{ transform: [{ scale: saveScaleAnim }] }}>
@@ -322,7 +319,7 @@ export default function QuickAddExpenseScreen() {
           </TouchableOpacity>
         </Animated.View>
       </View>
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 

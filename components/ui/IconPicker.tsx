@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { View, StyleSheet, ScrollView, TouchableOpacity, TextInput } from "react-native";
+import { View, StyleSheet, TouchableOpacity, TextInput } from "react-native";
 import {
   UtensilsCrossed,
   Pizza,
@@ -61,6 +61,7 @@ import {
 import SwipeDownSheet from "./SwipeDownSheet";
 import AppText from "./AppText";
 import { colors, spacing } from "@/constants";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 
 interface IconEntry {
   icon: LucideIcon;
@@ -223,13 +224,14 @@ export default function IconPicker({ visible, onClose, onSelect }: IconPickerPro
           )}
         </View>
 
-        <ScrollView
+        <KeyboardAwareScrollView
           style={styles.scroll}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={[styles.scrollContent, { paddingBottom: 60 }]}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
-          automaticallyAdjustKeyboardInsets={true}
+          bottomOffset={24}
+          extraKeyboardSpace={16}
         >
           {filteredSets.map((section) => (
             <View key={section.title} style={styles.section}>
@@ -274,7 +276,7 @@ export default function IconPicker({ visible, onClose, onSelect }: IconPickerPro
               </View>
             </View>
           ))}
-        </ScrollView>
+        </KeyboardAwareScrollView>
       </View>
     </SwipeDownSheet>
   );

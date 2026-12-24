@@ -1,12 +1,10 @@
 import React, { useState, useMemo } from 'react';
 import {
   View,
-  ScrollView,
   StyleSheet,
   TouchableOpacity,
   TextInput,
   Modal,
-  KeyboardAvoidingView,
   Platform,
   Keyboard,
 } from 'react-native';
@@ -33,6 +31,7 @@ import * as Haptics from 'expo-haptics';
 
 import { AppText, LiquidGlassSegmentedControl } from '@/components/ui';
 import { expenseColors } from '@/constants/expenseColors';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useExpenseStore, getUserCategories } from '@/store/useExpenseStore';
 import { useShallow } from 'zustand/react/shallow';
 import { CategoryIcon, getCategoryBgColor } from '@/components/expense/CategoryIcon';
@@ -150,16 +149,13 @@ export default function MonthlyBudgetScreen() {
         </AppText>
       </View>
 
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 24 : 0}
-      >
-        <ScrollView
+      <View style={{ flex: 1 }}>
+        <KeyboardAwareScrollView
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="interactive"
-          automaticallyAdjustKeyboardInsets={true}
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+          bottomOffset={24}
+          extraKeyboardSpace={16}
           contentContainerStyle={[
             styles.scrollContent,
             { paddingBottom: insets.bottom + 90 },
@@ -419,7 +415,7 @@ export default function MonthlyBudgetScreen() {
             </View>
           </View>
         )}
-      </ScrollView>
+      </KeyboardAwareScrollView>
 
       {/* Save Button Fixed at Bottom */}
       <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 16) }]}>
@@ -431,7 +427,7 @@ export default function MonthlyBudgetScreen() {
           <AppText style={styles.saveBtnText}>Save Budget Goal</AppText>
         </TouchableOpacity>
       </View>
-      </KeyboardAvoidingView>
+      </View>
     </View>
   );
 }
